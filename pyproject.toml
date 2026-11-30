@@ -4,24 +4,24 @@ version = "0.8.0"
 description = "Personal event store and retrieval brain"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.165.0",
     "uvicorn[standard]>=0.54.0",
     "psycopg[binary,pool]>=3.2",
     "pymysql>=1.2.4",   # firefly is MariaDB (fact 3); doctor vendors its own copy, so it hid this
     "pgvector>=0.3.6",
-    "numpy>=1.26",
+    "numpy>=2.4.6",
     "httpx>=0.28.1",
     "mcp>=2.2,<3",   # majors break the server API (2.0 removed fastmcp); see Dockerfile.mcp
     "pydantic>=2.14.3",
     "pymorphy3>=2.0.6",
     "pymorphy3-dicts-uk>=2.4.1.1.1663094765",
     "FlagEmbedding>=1.4.2",
-    "sentence-transformers>=3.3",
-    "onnxruntime>=1.31.1",   # the api's query encoder, EMBED_BACKEND=onnx; docs/ADR-003
+    "sentence-transformers>=6.3.0",
+    "onnxruntime>=1.32.0",   # the api's query encoder, EMBED_BACKEND=onnx; docs/ADR-003
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "pytest-cov>=7.1.0", "ruff>=0.8"]
+dev = ["pytest>=9.2.0", "pytest-cov>=7.1.0", "ruff>=0.8"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
