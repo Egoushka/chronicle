@@ -3,8 +3,10 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 6 }
     commit-message: { prefix: ci }
   - package-ecosystem: pip
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 6, semver-major-days: 10 }
     commit-message: { prefix: build }
