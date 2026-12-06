@@ -1,3 +1,5 @@
+> **Archived 2026-12-06.** Retired: its stack was removed from the homelab (homelab#1537, 2814429b); the chronicle-db volume is kept. Full history stays here.
+
 <!-- readme:header:start -->
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Egoushka/Egoushka/main/assets/card-chronicle-dark.svg"><img alt="chronicle" src="https://raw.githubusercontent.com/Egoushka/Egoushka/main/assets/card-chronicle-light.svg" width="100%"></picture>
 
