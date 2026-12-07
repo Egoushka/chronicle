@@ -1,7 +1,7 @@
 # eval/ is a DIRECTORY, so without .PHONY `make eval` finds it, decides the
 # target is up to date and does nothing — silently, exit 0.
 .PHONY: test lint migrate migrate-rename smoke fmt help doctor doctor-homelab purge-excluded \
-        eval eval-init eval-threads eval-homelab resegment redact-secrets
+        eval eval-life eval-init eval-threads eval-homelab resegment redact-secrets
 
 VENV  := .venv
 TOOLS := $(VENV)/bin/pytest
@@ -91,6 +91,9 @@ eval-init: ## write the question template you must fill in by hand
 
 eval:      ## chronicle vs ripgrep on your own questions
 	python3 -m chronicle.evaluate compare
+
+eval-life: ## LM-7 gate: chronicle must answer more than telegram-sync + Hindsight (needs CHRONICLE_URL, CHRONICLE_BASELINE_CMD)
+	python3 -m chronicle.evaluate_life eval/life.json
 
 eval-threads: ## the thread keys the eval's gold lives in — a resegment sweep's scope
 	@python3 -m chronicle.evaluate threads
