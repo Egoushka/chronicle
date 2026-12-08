@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from chronicle.resolve import translit_key
 from chronicle.route import route, window
-from chronicle.segment import Event, segment_chat
+from chronicle.segment import Event, fit_gap_threshold, segment_chat
 
 T0 = datetime(2026, 1, 12, 9, 0)
 SAMPLE = [  # (minutes after T0, sender, text)
@@ -28,8 +28,9 @@ events = [
     for i, (m, who, text) in enumerate(SAMPLE, start=1)
 ]
 
+gap = fit_gap_threshold([e.ts for e in events], chat_id=1).threshold_seconds  # few messages: the default gap
 print(f"messages in: {len(events)}")
-for n, seg in enumerate(segment_chat(events, gap_seconds=1800, merge_below=2), start=1):
+for n, seg in enumerate(segment_chat(events, gap_seconds=gap, merge_below=2), start=1):
     kept = "kept" if seg.is_substantive() else "filler, not indexed"
     print(f"segment {n}: {len(seg.messages)} messages, {seg.started_at:%H:%M}-{seg.ended_at:%H:%M}, {kept}")
 
