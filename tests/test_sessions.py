@@ -131,3 +131,17 @@ def test_hub_call_error_never_carries_the_key_or_the_body(monkeypatch):
     with pytest.raises(RuntimeError) as e:
         hub_call("http://hub", "KEY123")("/api/sessions/op", {"op": "ls"})
     assert "KEY123" not in str(e.value) and "SECRETTEXT" not in str(e.value) and "403 forbidden" in str(e.value)
+
+
+def test_doctor_reads_the_key_from_a_file_and_the_file_wins(tmp_path, monkeypatch):
+    from chronicle import doctor
+    f = tmp_path / "k"
+    f.write_text("filekey\n")
+    monkeypatch.setenv("WHEELHOUSE_HUB_URL", "http://hub")
+    monkeypatch.setenv("WHEELHOUSE_CHRONICLE_KEY", "envkey")
+    monkeypatch.setenv("WHEELHOUSE_CHRONICLE_KEY_FILE", str(f))
+    seen = {}
+    monkeypatch.setattr("chronicle.adapters.sessions.hub_call", lambda base, key: seen.update(key=key) or (lambda *a: None))
+    assert doctor.build("sessions") is not None and seen["key"] == "filekey"
+    monkeypatch.setenv("WHEELHOUSE_CHRONICLE_KEY_FILE", str(tmp_path / "missing"))
+    assert doctor.build("sessions") is None

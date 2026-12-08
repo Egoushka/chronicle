@@ -8,6 +8,10 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
+- `WHEELHOUSE_CHRONICLE_KEY_FILE`: the sessions source can read the hub key from a mounted file instead of an env value, so the key the hub makes is never copied. Nothing to migrate.
+
 ## [0.9.0] - 2026-12-08
 
 - New source `sessions` (life-memory slice 5, LM-6): the agent's last report of each session and each board item's state changes, read from the wheelhouse hub with its scoped read-only `chronicle` key (non-work data only). One event per session result (`kind` `turn_summary`, keyed session and result number) and per board state change (`board_state`). A session still working is held back until idle. The adapter drops anything naming the employer's folder as a second fence, and never reads what the owner typed.
