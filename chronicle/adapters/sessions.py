@@ -41,9 +41,12 @@ log = logging.getLogger(__name__)
 SYNC_LAG = timedelta(minutes=10)
 
 #: A path inside the employer's folder: `<workspace>/work/work/...` on the box,
-#: `Projects/work/...` on the Mac, and the same path as a Claude project slug.
+#: `Projects/work/...` on the Mac, a bare `work/<repo>` as a session at the workspace root
+#: writes it, and the same path as a Claude project slug. (Mirrors wheelhouse's `namesEmployer`.)
 #: The workspace root itself (`/home/node/work/personal/...`) is not employer.
-EMPLOYER = re.compile(r"(?:^|[\\/])work[\\/]work(?:[\\/]|$)|Projects[\\/]work(?:[\\/]|$)|home-node-work-work", re.IGNORECASE)
+EMPLOYER = re.compile(
+    r"(?:^|[\\/])work[\\/]work(?:[\\/]|$)|Projects[\\/]work(?:[\\/]|$)|(?:^|[\s\"'(`])work[\\/](?!personal(?:[\\/]|$))\S"
+    r"|home-node-work-work|-Projects-work-", re.I)
 
 
 def is_employer(*values: Any) -> bool:
