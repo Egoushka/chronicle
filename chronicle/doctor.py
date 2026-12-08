@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -162,6 +163,13 @@ def build(source: str):
     if source == "sessions":
         from .adapters.sessions import hub_call
         base, key = _env("WHEELHOUSE_HUB_URL"), _env("WHEELHOUSE_CHRONICLE_KEY")
+        # A key file wins over a value: the hub makes the key and a mounted file never goes stale or into an env.
+        path = _env("WHEELHOUSE_CHRONICLE_KEY_FILE")
+        if path:
+            try:
+                key = Path(path).read_text(encoding="utf-8").strip() or key
+            except OSError:
+                key = None
         return cls(fetch_page=hub_call(base, key)) if base and key else None
     if source == "github":
         from .adapters.api_sources import github_pages
