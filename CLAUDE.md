@@ -135,3 +135,10 @@ from that section. A deployment runs a tag, never a working tree.
 ## CI gate
 
 The only required status check is `fast-tier`. `ws ship` posts it after the local fast tier; a fork or Dependabot PR runs the full CI instead. The full suite also runs once on push to main.
+
+## The `sessions` source (agent sessions and the board, LM-6)
+
+- It reads the wheelhouse hub with a scoped `chronicle` key (wheelhouse R-133). The key is a file the hub makes: mount it read-only and set `WHEELHOUSE_CHRONICLE_KEY_FILE`; do not copy it into an env file. Reach the hub by its tailnet IP, not `box`: it answers 403 `bad_host` to any other Host.
+- No employer data may reach the store. Two fences: the hub drops work sessions and employer-folder text, and `adapters/sessions.py` `EMPLOYER` drops the same again. A folder pattern must not demand a slash after the folder name (a report says `` `~/Projects/work` ``); it stops at a word character or dash instead. Employer names without a folder path cannot be matched; that is accepted.
+- A filter change only affects the next ingest. `python -m chronicle.purge --source sessions` (run by the homelab nightly) deletes stored threads that the pattern now matches.
+- A signal `collect` returns must not depend on `signal_raised`: `raised` lists only stamped ids that are also found, so a query that excludes what it already raised makes the signal vanish from `/signals` on the next call.
