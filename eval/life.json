@@ -1,0 +1,89 @@
+[
+ {
+  "id": "t1",
+  "question": "шарлотка рецепт",
+  "expect": []
+ },
+ {
+  "id": "t2",
+  "question": "pork duck roasting",
+  "expect": []
+ },
+ {
+  "id": "t3",
+  "question": "the sink of all actions / feed-eater idea",
+  "expect": []
+ },
+ {
+  "id": "t4",
+  "question": "the chat where I did atlas",
+  "expect": []
+ },
+ {
+  "id": "t5",
+  "question": "when did I last talk to my father",
+  "expect": [],
+  "call": {
+   "path": "/last-contact",
+   "body": {
+    "name": "father"
+   }
+  }
+ },
+ {
+  "id": "t6",
+  "question": "first mention of kiwi",
+  "expect": []
+ },
+ {
+  "id": "t7",
+  "question": "how did homelab talk evolve",
+  "expect": []
+ },
+ {
+  "id": "t8",
+  "question": "open commitments older than 30 days",
+  "expect": []
+ },
+ {
+  "id": "t9",
+  "question": "who did I write most in November",
+  "expect": []
+ },
+ {
+  "id": "t10",
+  "question": "what happened on 2026-12-03",
+  "expect": []
+ },
+ {
+  "id": "t11",
+  "question": "worst sleep since September and what I discussed",
+  "expect": []
+ },
+ {
+  "id": "t12",
+  "question": "what did I code on 2026-09-26",
+  "expect": []
+ },
+ {
+  "id": "t13",
+  "question": "food spend in November",
+  "expect": []
+ },
+ {
+  "id": "t14",
+  "question": "what is my money goal",
+  "expect": []
+ },
+ {
+  "id": "t15",
+  "question": "last message from Влад / Vlad, Егор / Yehor",
+  "expect": [],
+  "call": {
+   "path": "/last-contact",
+   "body": {
+    "name": "Egor"
+   }
+  }
+ }
+]

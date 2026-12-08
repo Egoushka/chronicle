@@ -8,6 +8,16 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-08
+
+- `POST /last-contact {name}`: the newest messages with a named person, ordered by time, not relevance; «Егор» / «Єгор» / "Yehor" / "Egor" are one person (chronicle/contact.py).
+- `GET /signals?after=<ISO>`: `{"signals":[{id,kind,at,title,detail,url}]}`, oldest first, `at >= after`: unusual against his own history (kinds `contact-gap`, `spend`, `sleep`, `coding-gap`; baselines from his data, no constants). `at` is when chronicle first raised the signal (table `signal_raised`), so a late-syncing source still yields a signal newer than the consumer's cursor (chronicle/signals.py).
+- `make eval-life`: the gate for the life-memory redesign. Chronicle must answer more of his asks than telegram-sync plus Hindsight, or it exits non-zero (chronicle/evaluate_life.py, eval/life.json; golds still to fill in).
+- Optional bearer token: set `CHRONICLE_API_TOKEN` and every route but `/health` needs `Authorization: Bearer`.
+
+### Upgrade
+- `migrations/009_signal_raised.sql` adds `signal_raised`; the API also creates it on the first `/signals` call, so no hand step. Set `CHRONICLE_API_TOKEN` to lock the API.
+
 ## [0.8.0] - 2026-11-25
 
 - Lifeline: `POST /lifeline/ask` and the MCP tool `lifeline_ask(question, since?, until?)` answer one question across sleep, coding, Telegram and mail and return `{answer, citations: [{source, event_id, ts, snippet}]}`. Every cited id must be an event that was retrieved; an answer with no citation is a 422, not a guess. One planning call at most, then one answer call, through the same Bifrost key as enrich (`LIFELINE_MODEL`, default `ENRICH_MODEL`; `LIFELINE_TZ` sets the day boundary, default UTC).

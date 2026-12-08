@@ -51,6 +51,23 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="chronicle", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def bearer_token(request, call_next):
+    """Tailnet-only is the network boundary; the token is the second lock.
+
+    Off when CHRONICLE_API_TOKEN is unset (local use, tests). /health stays
+    open so the container healthcheck needs no secret.
+    """
+    token = os.environ.get("CHRONICLE_API_TOKEN")
+    if token and request.url.path != "/health":
+        import hmac
+        from fastapi.responses import JSONResponse
+        given = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            return JSONResponse({"detail": "bearer token required"}, status_code=401)
+    return await call_next(request)
+
+
 def q(sql: str, params: tuple = ()) -> list[tuple]:
     with _state["pool"].connection() as conn, conn.cursor() as cur:
         cur.execute(sql, params)
@@ -400,6 +417,49 @@ def lifeline_ask(req: LifelineReq):
     except Exception as exc:                                # noqa: BLE001
         log.exception("lifeline failed")
         raise HTTPException(502, f"lifeline model call failed: {type(exc).__name__}") from exc
+
+
+class ContactReq(BaseModel):
+    name: str
+    limit: int = 5
+
+
+@app.post("/last-contact")
+def last_contact(req: ContactReq):
+    """Newest messages with a named person, in any script spelling.
+
+    Ordered by time, not relevance (spec LM-3). Matching threads come from
+    chat titles, sender names and person aliases under `translit_key`.
+    """
+    from .contact import CANDIDATES_SQL, LAST_SQL, PERSON_SQL, Candidate, matching_threads
+    cands = {t: list(n) for t, n in q(CANDIDATES_SQL)}
+    for t, n in q(PERSON_SQL):
+        cands.setdefault(t, []).extend(n)
+    threads = matching_threads(req.name, [Candidate(t, n) for t, n in cands.items()])
+    if not threads:
+        return {"name": req.name, "threads": [], "last": []}
+    rows = q(LAST_SQL, (threads, max(1, req.limit)))
+    return {"name": req.name, "threads": threads,
+            "last": [{"ts": r[0].isoformat(), "thread": r[1], "text": r[2],
+                      "direction": r[3], "event_id": r[4]} for r in rows]}
+
+
+@app.get("/signals")
+def signals(after: str | None = None):
+    """Candidate events that are unusual against his own history.
+
+    `after` is the `at` of the newest signal the caller holds (ISO time); rows
+    with `at >= after` come back, oldest first (spec life-memory, signals).
+    Baselines are derived per call; `at` is when chronicle first raised it.
+    """
+    from datetime import datetime, timezone
+    from .signals import collect, parse_cursor, raised
+    try:
+        cursor = parse_cursor(after)
+    except ValueError as exc:
+        raise HTTPException(400, f"after must be an ISO timestamp: {exc}") from exc
+    found = collect(q, datetime.now(timezone.utc))
+    return {"signals": raised(q, found, cursor)}
 
 
 @app.get("/event/{event_id}")
