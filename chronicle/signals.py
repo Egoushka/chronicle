@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 @dataclass
 class Signal:
-    kind: str            # contact_gap | spend | sleep | coding_gap
+    kind: str            # contact-gap | spend | sleep | coding-gap
     subject: str         # person, category, source
     at: datetime         # when it became true: the cursor orders on this
     detail: str
@@ -27,6 +27,12 @@ class Signal:
     @property
     def key(self) -> str:
         return f"{self.kind}:{self.subject}:{self.at.date().isoformat()}"
+
+    @property
+    def title(self) -> str:
+        return {"contact-gap": f"Silent with {self.subject}", "spend": f"Big spend in {self.subject}",
+                "sleep": f"Short night on {self.subject}",
+                "coding-gap": f"No coding ({self.subject})"}.get(self.kind, self.kind)
 
 
 def _midnight(d: date) -> datetime:
@@ -65,7 +71,7 @@ def contact_gap(person: str, message_days: list[date], now: datetime,
         return None
     # Anchored where the gap first passed his longest, not at `now`: the cursor
     # orders on `at`, so a growing silence must not look new on every poll.
-    return Signal("contact_gap", person, _midnight(days[-1] + timedelta(max(gaps) + 1)),
+    return Signal("contact-gap", person, _midnight(days[-1] + timedelta(max(gaps) + 1)),
                   f"no contact with {person} for {quiet} days; the longest "
                   f"gap before was {max(gaps)}",
                   quiet, float(statistics.median(gaps)), evidence or [])
@@ -103,7 +109,7 @@ def coding_gap(source: str, active_days: list[date], now: datetime,
     quiet = (now.date() - days[-1]).days
     if not _outlier(float(quiet), gaps, high=True):
         return None
-    return Signal("coding_gap", source, _midnight(days[-1] + timedelta(int(max(gaps)) + 1)),
+    return Signal("coding-gap", source, _midnight(days[-1] + timedelta(int(max(gaps)) + 1)),
                   f"no coding for {quiet} days; the longest earlier break was "
                   f"{int(max(gaps))}", float(quiet), statistics.median(gaps),
                   evidence or [])
@@ -113,6 +119,32 @@ def after_cursor(signals: list[Signal], cursor: datetime | None) -> list[Signal]
     """Candidates newer than the cursor, oldest first, so a consumer can resume."""
     out = [s for s in signals if cursor is None or s.at > cursor]
     return sorted(out, key=lambda s: s.at)
+
+
+RAISED_TABLE = ("CREATE TABLE IF NOT EXISTS signal_raised "
+                "(id text PRIMARY KEY, raised_at timestamptz NOT NULL DEFAULT now())")
+
+
+def raised(q, found: list[Signal], cursor: datetime | None) -> list[dict]:
+    """The spec's `/signals` rows: `at` is when chronicle FIRST raised the signal.
+
+    A signal's own date can lie in the past (a source that syncs late, a gap
+    anchored where it first passed the longest one), so a cursor on that date
+    would skip it. The first call that sees an id stamps it in `signal_raised`;
+    the stamp only grows, so every signal arrives after the cursor that
+    preceded it. `>=` re-sends the tie at the cursor; the consumer upserts.
+    """
+    q(RAISED_TABLE)
+    by_id = {s.key: s for s in found}
+    if by_id:
+        q("INSERT INTO signal_raised (id) SELECT unnest(%s::text[]) ON CONFLICT DO NOTHING RETURNING id",
+          (list(by_id),))
+    rows = q("""SELECT id, raised_at FROM signal_raised
+                WHERE id = ANY(%s) AND (%s::timestamptz IS NULL OR raised_at >= %s::timestamptz)
+                ORDER BY raised_at, id""", (list(by_id), cursor, cursor)) if by_id else []
+    return [{"id": i, "kind": by_id[i].kind, "at": at.isoformat(), "title": by_id[i].title,
+             "detail": f"{by_id[i].detail} (dated {by_id[i].at.date().isoformat()})", "url": ""}
+            for i, at in rows]
 
 
 def parse_cursor(text: str | None) -> datetime | None:

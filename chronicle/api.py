@@ -448,21 +448,18 @@ def last_contact(req: ContactReq):
 def signals(after: str | None = None):
     """Candidate events that are unusual against his own history.
 
-    `after` is the `cursor` of a previous response (an ISO timestamp); only
-    newer candidates come back, oldest first. Baselines are derived per call.
+    `after` is the `at` of the newest signal the caller holds (ISO time); rows
+    with `at >= after` come back, oldest first (spec life-memory, signals).
+    Baselines are derived per call; `at` is when chronicle first raised it.
     """
     from datetime import datetime, timezone
-    from .signals import after_cursor, collect, parse_cursor
+    from .signals import collect, parse_cursor, raised
     try:
         cursor = parse_cursor(after)
     except ValueError as exc:
         raise HTTPException(400, f"after must be an ISO timestamp: {exc}") from exc
-    found = after_cursor(collect(q, datetime.now(timezone.utc)), cursor)
-    return {"cursor": found[-1].at.isoformat() if found else after,
-            "signals": [{"key": s.key, "kind": s.kind, "subject": s.subject,
-                         "at": s.at.isoformat(), "detail": s.detail,
-                         "value": s.value, "baseline": s.baseline,
-                         "evidence": s.evidence} for s in found]}
+    found = collect(q, datetime.now(timezone.utc))
+    return {"signals": raised(q, found, cursor)}
 
 
 @app.get("/event/{event_id}")

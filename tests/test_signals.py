@@ -12,7 +12,7 @@ def every(n, count, last):
 def test_contact_gap_fires_past_his_longest_gap_and_not_before():
     last = date(2026, 12, 7) - timedelta(days=40)
     days = every(5, 20, last)                       # talks every 5 days, then stops
-    assert S.contact_gap("Олена", days, NOW).kind == "contact_gap"
+    assert S.contact_gap("Олена", days, NOW).kind == "contact-gap"
     quiet = every(5, 20, date(2026, 12, 7) - timedelta(days=3))
     assert S.contact_gap("Олена", quiet, NOW) is None
 
@@ -45,7 +45,7 @@ def test_sleep_fires_on_a_short_night_only():
 def test_coding_gap():
     last = date(2026, 12, 7) - timedelta(days=30)
     days = [last - timedelta(days=i) for i in range(0, 40, 2)]
-    assert S.coding_gap("wakapi", days, NOW).kind == "coding_gap"
+    assert S.coding_gap("wakapi", days, NOW).kind == "coding-gap"
     ok = [date(2026, 12, 7) - timedelta(days=i) for i in range(1, 40, 2)]
     assert S.coding_gap("wakapi", ok, NOW) is None
 
@@ -78,4 +78,37 @@ def test_collect_runs_every_detector_over_fake_rows():
                    [(date(2026, 12, 6), 3.0, 99)]
         return [(date(2026, 12, 7) - timedelta(days=i),) for i in range(1, 30, 2)]
     kinds = {s.kind for s in S.collect(q, NOW)}
-    assert kinds == {"contact_gap", "spend", "sleep"}
+    assert kinds == {"contact-gap", "spend", "sleep"}
+
+
+def fake_store():
+    """An in-memory `signal_raised`, answering the three statements `raised` sends."""
+    table, clock = {}, [datetime(2026, 12, 8, 10, tzinfo=timezone.utc)]
+
+    def q(sql, params=()):
+        if sql.startswith("CREATE"):
+            return []
+        if sql.startswith("INSERT"):
+            new = [i for i in params[0] if i not in table]
+            for i in new:
+                table[i] = clock[0]
+            return [(i,) for i in new]
+        ids, cur = params[0], params[1]
+        return sorted(((i, table[i]) for i in ids if i in table and (cur is None or table[i] >= cur)),
+                      key=lambda r: (r[1], r[0]))
+    return q, clock
+
+
+def test_at_is_when_chronicle_raised_it_so_a_late_signal_still_follows_the_cursor():
+    q, clock = fake_store()
+    old = S.Signal("sleep", "2026-11-01", datetime(2026, 11, 1, tzinfo=timezone.utc), "short", 3, 7, [])
+    first = S.raised(q, [old], None)
+    assert [r["id"] for r in first] == [old.key] and first[0]["at"].startswith("2026-12-08T10")
+    cursor = S.parse_cursor(first[0]["at"])
+    clock[0] = datetime(2026, 12, 8, 11, tzinfo=timezone.utc)
+    late = S.Signal("spend", "2026-09", datetime(2026, 9, 30, tzinfo=timezone.utc), "big", 9, 1, [])
+    got = S.raised(q, [old, late], cursor)
+    assert [r["id"] for r in got] == [old.key, late.key]       # the tie at the cursor is re-sent, the late one follows
+    assert got[1]["at"].startswith("2026-12-08T11")
+    assert set(got[1]) == {"id", "kind", "at", "title", "detail", "url"} and "2026-09-30" in got[1]["detail"]
+    assert S.raised(q, [], None) == []
