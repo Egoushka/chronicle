@@ -46,7 +46,7 @@ SYNC_LAG = timedelta(minutes=10)
 #: The workspace root itself (`/home/node/work/personal/...`) is not employer.
 EMPLOYER = re.compile(
     r"(?:^|[\\/])work[\\/]work(?:[\\/]|$)|Projects[\\/]work(?:[\\/]|$)|(?:^|[\s\"'(`])work[\\/](?!personal(?:[\\/]|$))\S"
-    r"|home-node-work-work|-Projects-work-", re.I)
+    r"|home-node-work-work|-Projects-work-", re.IGNORECASE)
 
 
 def is_employer(*values: Any) -> bool:
