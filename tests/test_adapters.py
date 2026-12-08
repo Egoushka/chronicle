@@ -978,3 +978,37 @@ def test_github_source_is_built_only_with_a_token(monkeypatch):
     monkeypatch.setenv("LEDGER_GITHUB_TOKEN", "t")
     assert build("github").source == "github"
     assert made == [("t", "Egoushka/workspace", "ledger")]
+
+
+def test_wakapi_holds_back_a_session_that_may_still_continue(tmp_path):
+    """A run that ends mid-session must not emit it: the next run would start a
+    second session from the next heartbeat (a different source_id), splitting
+    one stretch of work in two.
+    """
+    db = tmp_path / "wakapi.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE heartbeats (user_id TEXT, time TIMESTAMP, "
+                 "project TEXT, language TEXT, entity TEXT, branch TEXT)")
+    base = datetime(2026, 9, 1, 9, 0, tzinfo=timezone.utc)
+
+    def beat(project, minutes):
+        conn.execute("INSERT INTO heartbeats VALUES (?,?,?,?,?,?)", (
+            "yehor", int((base + timedelta(minutes=minutes)).timestamp() * 1000),
+            project, "Python", "f.py", "main"))
+
+    for m in (0, 2, 4):                # chronicle: still open at `until`
+        beat("chronicle", m)
+    for m in (1, 3):                   # kiwi: ended 11 minutes before `until`
+        beat("kiwi", m)
+    conn.commit()
+    conn.close()
+
+    ad = WakapiAdapter(str(db), user="yehor")
+    until = base + timedelta(minutes=8)
+    assert list(ad.fetch(until=until)) == [], \
+        "chronicle may continue and kiwi ends after its start: nothing is safe yet"
+
+    later = base + timedelta(minutes=30)
+    events = list(ad.fetch(until=later))
+    assert sorted(e.source_id.split(":")[0] for e in events) == ["chronicle", "kiwi"]
+    assert len({e.source_id for e in events}) == 2
