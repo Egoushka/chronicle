@@ -137,6 +137,7 @@ The full list, 52 facts each with its regression test, is in [CLAUDE.md](CLAUDE.
 - [Connect a source](docs/guide/sources.md): every adapter, its tier and the variables it needs
 - [Deploy and operate](docs/guide/operate.md): nightly run, upgrades, erasure, redaction, gated enrichment, rollback
 - [Measure it against grep](docs/guide/evaluate.md): the evaluation harness and how to keep it honest
+- Rendered at [hrabovskyi.online/projects/chronicle/docs/](https://hrabovskyi.online/projects/chronicle/docs/)
 - [How it works](docs/guide/how-it-works.md) · [Reference](docs/guide/reference.md) · [Status and evidence](docs/guide/status.md) · [Develop](docs/guide/develop.md)
 - [Research](docs/RESEARCH.md) · [Deploy notes](docs/DEPLOY.md) · ADRs [001](docs/ADR-001-postgres-not-qdrant.md), [002](docs/ADR-002-entity-resolution.md), [003](docs/ADR-003-onnx-query-encoder.md)
 - [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
