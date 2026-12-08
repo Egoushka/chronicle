@@ -77,6 +77,7 @@ def test_collect_runs_every_detector_over_fake_rows():
             return [(date(2026, 12, d), 7.0 + d % 2 / 10, d) for d in range(1, 6)] + \
                    [(date(2026, 12, 6), 3.0, 99)]
         if "board_state" in sql:
+            assert "signal_raised" not in sql, "board-done must not depend on what was already raised"
             return [("Ship the thing", NOW, 77)]
         if "turn_summary" in sql:
             return [(date(2026, 11, d), 50 + d) for d in (1, 2, 4, 5, 8, 9)]

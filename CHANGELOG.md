@@ -8,6 +8,12 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-08
+
+### Fixed
+
+- `board-done` signals stayed in `/signals` only on the call that first raised them; the next call dropped them. They are now the items done on the newest day that has any, so they stay until a newer day replaces them.
+
 ## [0.9.3] - 2026-12-08
 
 ### Added

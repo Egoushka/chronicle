@@ -219,18 +219,17 @@ def collect(q, now: datetime) -> list[Signal]:
                                WHERE source = 'wakapi' AND kind = 'coding_session'""")]
     out.append(coding_gap("wakapi", days, now))
 
-    # agents: a break in sessions longer than any earlier one, and the board items that
-    # finished since the last one raised (the newest day's, the first time).
+    # agents: a break in sessions longer than any earlier one, and the board items that reached done on the
+    # newest day that has any. Stateless on purpose: `raised` stamps the first sight, and a query that dropped
+    # an item once stamped would make it vanish from /signals on the next call.
     adays = q("""SELECT DISTINCT ts::date, max(event_id) FROM event
                  WHERE source = 'sessions' AND kind = 'turn_summary' GROUP BY 1""")
     out.append(agent_gap([r[0] for r in adays], now, [adays[-1][1]] if adays else []))
-    q(RAISED_TABLE)
     for title, ts, eid in q("""
             SELECT payload->>'title', ts, event_id FROM event
             WHERE source = 'sessions' AND kind = 'board_state' AND payload->>'state' = 'done'
-              AND ts > COALESCE((SELECT max(raised_at) FROM signal_raised WHERE id LIKE 'board-done:%%'),
-                                (SELECT max(ts)::date FROM event WHERE source = 'sessions' AND kind = 'board_state'
-                                   AND payload->>'state' = 'done'))
+              AND ts >= (SELECT max(ts)::date FROM event WHERE source = 'sessions' AND kind = 'board_state'
+                           AND payload->>'state' = 'done')
             ORDER BY ts"""):
         out.append(Signal("board-done", title or "board item", ts, "a board item reached done",
                           1.0, 0.0, [eid]))
