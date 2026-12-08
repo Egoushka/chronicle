@@ -60,6 +60,16 @@ POLICIES: list[SourcePolicy] = [
         "become 10^6 meaningless rows.",
     ),
     SourcePolicy(
+        "sessions", Density.DISCRETE, Tier.BEHAVIOUR, None,
+        "What the owner did with his agents and on his board: each session's "
+        "last report and each board item's state changes, read from the "
+        "wheelhouse hub.",
+        "Never employer data: the hub's `chronicle` key is non-work only and "
+        "the adapter drops anything naming the employer's folder. The agent's "
+        "words only; what the owner typed to a session is never read. No "
+        "Hindsight bank.",
+    ),
+    SourcePolicy(
         "dawarich", Density.TELEMETRY, Tier.CORE, "personal",
         "Where you were. The missing axis on every timeline — and behavioural "
         "signal you cannot curate, which makes it more honest than chat.",

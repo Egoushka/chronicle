@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 @dataclass
 class Signal:
-    kind: str            # contact-gap | spend | sleep | coding-gap
+    kind: str            # contact-gap | spend | sleep | coding-gap | agent-gap | board-done
     subject: str         # person, category, source
     at: datetime         # when it became true: the cursor orders on this
     detail: str
@@ -32,7 +32,8 @@ class Signal:
     def title(self) -> str:
         return {"contact-gap": f"Silent with {self.subject}", "spend": f"Big spend in {self.subject}",
                 "sleep": f"Short night on {self.subject}",
-                "coding-gap": f"No coding ({self.subject})"}.get(self.kind, self.kind)
+                "coding-gap": f"No coding ({self.subject})",
+                "agent-gap": "No agent sessions", "board-done": f"Done: {self.subject}"}.get(self.kind, self.kind)
 
 
 def _midnight(d: date) -> datetime:
@@ -113,6 +114,21 @@ def coding_gap(source: str, active_days: list[date], now: datetime,
                   f"no coding for {quiet} days; the longest earlier break was "
                   f"{int(max(gaps))}", float(quiet), statistics.median(gaps),
                   evidence or [])
+
+
+def agent_gap(active_days: list[date], now: datetime,
+              evidence: list[int] | None = None) -> Signal | None:
+    """No agent session for longer than any earlier break (the coding gap, over `sessions`)."""
+    days = sorted(set(active_days))
+    if len(days) < 4:
+        return None
+    gaps = [float((b - a).days) for a, b in zip(days, days[1:])]
+    quiet = (now.date() - days[-1]).days
+    if not _outlier(float(quiet), gaps, high=True):
+        return None
+    return Signal("agent-gap", "sessions", _midnight(days[-1] + timedelta(int(max(gaps)) + 1)),
+                  f"no agent session for {quiet} days; the longest earlier break was "
+                  f"{int(max(gaps))}", float(quiet), statistics.median(gaps), evidence or [])
 
 
 def after_cursor(signals: list[Signal], cursor: datetime | None) -> list[Signal]:
@@ -202,4 +218,20 @@ def collect(q, now: datetime) -> list[Signal]:
     days = [r[0] for r in q("""SELECT DISTINCT ts::date FROM event
                                WHERE source = 'wakapi' AND kind = 'coding_session'""")]
     out.append(coding_gap("wakapi", days, now))
+
+    # agents: a break in sessions longer than any earlier one, and the board items that
+    # finished since the last one raised (the newest day's, the first time).
+    adays = q("""SELECT DISTINCT ts::date, max(event_id) FROM event
+                 WHERE source = 'sessions' AND kind = 'turn_summary' GROUP BY 1""")
+    out.append(agent_gap([r[0] for r in adays], now, [adays[-1][1]] if adays else []))
+    q(RAISED_TABLE)
+    for title, ts, eid in q("""
+            SELECT payload->>'title', ts, event_id FROM event
+            WHERE source = 'sessions' AND kind = 'board_state' AND payload->>'state' = 'done'
+              AND ts > COALESCE((SELECT max(raised_at) FROM signal_raised WHERE id LIKE 'board-done:%%'),
+                                (SELECT max(ts)::date FROM event WHERE source = 'sessions' AND kind = 'board_state'
+                                   AND payload->>'state' = 'done'))
+            ORDER BY ts"""):
+        out.append(Signal("board-done", title or "board item", ts, "a board item reached done",
+                          1.0, 0.0, [eid]))
     return [s for s in out if s]

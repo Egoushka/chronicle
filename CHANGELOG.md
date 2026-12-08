@@ -6,11 +6,16 @@ the patch number is fixes in between. A release that needs anything beyond
 pulling the code and restarting — a migration, a new setting, a backfill —
 says so under **Upgrade**.
 
-## Unreleased
-
-- Fix: the wakapi adapter no longer splits one coding session in two when a run ends mid-session. A session whose last heartbeat is within 15 minutes of the run is held back, along with any session that ends after its start, and is emitted whole by the next run. Nothing to migrate.
-
 ## [Unreleased]
+
+## [0.9.0] - 2026-12-08
+
+- New source `sessions` (life-memory slice 5, LM-6): the agent's last report of each session and each board item's state changes, read from the wheelhouse hub with its scoped read-only `chronicle` key (non-work data only). One event per session result (`kind` `turn_summary`, keyed session and result number) and per board state change (`board_state`). A session still working is held back until idle. The adapter drops anything naming the employer's folder as a second fence, and never reads what the owner typed.
+- New signals on `GET /signals`: `agent-gap` (no agent session for longer than any earlier break, his own history as the baseline) and `board-done` (a board item reached done since the last one raised). Fields stay `id, kind, at, title, detail, url`.
+- Fix: the wakapi adapter no longer splits one coding session in two when a run ends mid-session. A session whose last heartbeat is within 15 minutes of the run is held back, along with any session that ends after its start, and is emitted whole by the next run.
+
+### Upgrade
+- Nothing to migrate. The source is off until `WHEELHOUSE_HUB_URL` and `WHEELHOUSE_CHRONICLE_KEY` are both set (`.env.example`); `make doctor` reports it as SKIP until then.
 
 ## [0.8.3] - 2026-12-08
 
