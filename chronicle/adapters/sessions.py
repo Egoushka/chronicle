@@ -46,7 +46,7 @@ SYNC_LAG = timedelta(minutes=10)
 #: writes it, and the same path as a Claude project slug. (Mirrors wheelhouse's `namesEmployer`.)
 #: The workspace root itself (`/home/node/work/personal/...`) is not employer.
 EMPLOYER = re.compile(
-    r"(?:^|[\\/])work[\\/]work(?:[\\/]|$)|Projects[\\/]work(?:[\\/]|$)|(?:^|[\s\"'(`])work[\\/](?!personal(?:[\\/]|$))\S"
+    r"(?:^|[\\/])work[\\/]work(?![\w-])|Projects[\\/]work(?![\w-])|(?:^|[\s\"'(`])work[\\/](?!personal(?:[\\/]|$))\S"
     r"|home-node-work-work|-Projects-work-", re.IGNORECASE)
 
 

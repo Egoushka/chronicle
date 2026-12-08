@@ -8,6 +8,14 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-08
+
+### Fixed
+
+- The sessions source drops a report that names the employer's folder (`Projects/work`, `work/work`) when a backtick, space or full stop follows it, not only a slash.
+
+**Upgrade:** delete earlier `sessions` events that name the folder (see the PR).
+
 ## [0.9.1] - 2026-12-08
 
 - `WHEELHOUSE_CHRONICLE_KEY_FILE`: the sessions source can read the hub key from a mounted file instead of an env value, so the key the hub makes is never copied. Nothing to migrate.
