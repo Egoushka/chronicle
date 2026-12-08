@@ -44,3 +44,16 @@ def test_tool_surface_is_unchanged():
     tools = asyncio.run(mcp.list_tools())
     assert {t.name: list(t.input_schema["properties"]) for t in tools} == TOOLS
     assert all(t.description for t in tools)
+
+
+def test_client_sends_the_api_bearer_when_a_token_is_set(monkeypatch):
+    pytest.importorskip("mcp")
+    import importlib
+
+    from chronicle import mcp_server
+    monkeypatch.setenv("CHRONICLE_API_TOKEN", "s3cret")
+    importlib.reload(mcp_server)
+    assert mcp_server._client.headers["authorization"] == "Bearer s3cret"
+    monkeypatch.delenv("CHRONICLE_API_TOKEN")
+    importlib.reload(mcp_server)
+    assert "authorization" not in mcp_server._client.headers
