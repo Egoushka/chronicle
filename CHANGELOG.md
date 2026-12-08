@@ -8,6 +8,13 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-08
+
+- Fix: `GET /signals` answered 500 on 0.8.2 (`fetchall()` on the `CREATE TABLE`/`INSERT` that stamp `signal_raised`); `q()` now returns no rows for a statement that makes none.
+
+### Upgrade
+- Nothing to migrate.
+
 ## [0.8.2] - 2026-12-08
 
 - `chronicle-mcp` sends `Authorization: Bearer $CHRONICLE_API_TOKEN` to the API when the token is set, so the MCP keeps working once the API enforces it (chronicle/mcp_server.py).
