@@ -1,0 +1,11 @@
+$ PYTHONPATH=. python .github/readme/demo.py
+messages in: 10
+segment 1: 5 messages, 09:00-09:06, kept
+segment 2: 5 messages, 15:40-15:45, kept
+
+'when did I first mention the Lisova flat' -> first_mention
+'how many flats did we look at' -> aggregate
+'how did my view of the flat change over time' -> evolution
+'what did Anna say about the deposit in January 2026' -> lookup, window 2025-12-01..2026-03-01
+
+name keys: {'Егор': 'egor', 'Єгор': 'egor', 'Yehor': 'egor', 'Egor': 'egor'}

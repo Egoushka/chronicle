@@ -1,0 +1,24 @@
+# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+name = "chronicle"
+promise = "Self-hosted memory for one person's chat archive and activity streams, indexed by conversation instead of by message and served to AI assistants over MCP."
+kind = "tool"
+tags = ["Python 3.11+", "PostgreSQL + pgvector", "MCP server", "HTTP API"]
+# Lines of the same real run (.github/readme/demo.py), cut to the outcome.
+specimen = [
+  "$ python .github/readme/demo.py",
+  "messages in: 10",
+  "segment 1: 5 messages, 09:00-09:06, kept",
+  "segment 2: 5 messages, 15:40-15:45, kept",
+  "'when did I first mention the Lisova flat' -> first_mention",
+  "name keys: Егор, Єгор, Yehor, Egor -> egor",
+]
+
+[demo]
+title = "chronicle segmenter, router and name keys on a ten-message sample chat"
+cols = 84
+
+[[demo.step]]
+cmd = "PYTHONPATH=. python .github/readme/demo.py"
+
+[quickstart]
+image = "python:3.13"
