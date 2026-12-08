@@ -146,3 +146,23 @@ def test_doctor_reads_the_key_from_a_file_and_the_file_wins(tmp_path, monkeypatc
     assert doctor.build("sessions") is not None and seen["key"] == "filekey"
     monkeypatch.setenv("WHEELHOUSE_CHRONICLE_KEY_FILE", str(tmp_path / "missing"))
     assert doctor.build("sessions") is None
+
+
+def test_stored_events_that_name_the_employer_folder_are_found_by_thread():
+    from chronicle.adapters.sessions import stored_employer_keys
+
+    rows = [("session:a", "report under `~/Projects/work` here", {"title": "t"}),
+            ("session:b", "a clean report", {"title": "t", "cwd": "/home/node/work/personal/x"}),
+            ("board:c", "ok", {"title": "ok", "cwd": "/Users/y/Projects/work/emp"}),
+            ("session:d", "the Projects/workspace folder", {})]
+
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql): assert "source = 'sessions'" in sql
+        def fetchall(self): return rows
+
+    class Conn:
+        def cursor(self): return Cur()
+
+    assert stored_employer_keys(Conn()) == {"session:a", "board:c"}

@@ -8,6 +8,14 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-08
+
+### Added
+
+- `python -m chronicle.purge --source sessions` also finds stored `sessions` events whose text, title or cwd names the employer's folder and deletes their threads, so a filter fix reaches rows an earlier filter let in.
+
+**Upgrade:** the homelab nightly runs it after each ingest.
+
 ## [0.9.2] - 2026-12-08
 
 ### Fixed
