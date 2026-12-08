@@ -68,10 +68,13 @@ async def bearer_token(request, call_next):
     return await call_next(request)
 
 
+from .sqlutil import fetch_rows  # noqa: E402
+
+
 def q(sql: str, params: tuple = ()) -> list[tuple]:
     with _state["pool"].connection() as conn, conn.cursor() as cur:
         cur.execute(sql, params)
-        return cur.fetchall()
+        return fetch_rows(cur)
 
 
 TALLY_ROLE = "chronicle_tally"
