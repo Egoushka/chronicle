@@ -6,6 +6,10 @@ the patch number is fixes in between. A release that needs anything beyond
 pulling the code and restarting — a migration, a new setting, a backfill —
 says so under **Upgrade**.
 
+## Unreleased
+
+- Fix: the wakapi adapter no longer splits one coding session in two when a run ends mid-session. A session whose last heartbeat is within 15 minutes of the run is held back, along with any session that ends after its start, and is emitted whole by the next run. Nothing to migrate.
+
 ## [Unreleased]
 
 ## [0.8.3] - 2026-12-08

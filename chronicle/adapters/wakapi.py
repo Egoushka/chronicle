@@ -84,9 +84,9 @@ class WakapiAdapter(SqlAdapter):
         (since_txt, since_ms), (until_txt, until_ms) = _bound(since), _bound(until)
         params = {"user": self.user, "since": since_txt, "since_ms": since_ms,
                   "until": until_txt, "until_ms": until_ms}
-        yield from self._rollup(self._stream(sql, params))
+        yield from self._rollup(self._stream(sql, params), until)
 
-    def _rollup(self, rows) -> Iterator[SourceEvent]:
+    def _rollup(self, rows, until: datetime | None = None) -> Iterator[SourceEvent]:
         """Collapse dense heartbeats into coding sessions, PER PROJECT.
 
         The first version closed the session whenever the project changed.
@@ -100,6 +100,13 @@ class WakapiAdapter(SqlAdapter):
         Emitted in order of session END, which is the watermark: a committed
         batch then never skips a heartbeat of a session still open. Buffers
         the run's heartbeats — a night's worth, or ~19k on a full re-read.
+
+        A session whose last heartbeat is within HEARTBEAT_GAP of `until`
+        (default now) may still continue, so it is held back: emitting it
+        would end it at its last heartbeat so far, and the next run would
+        start a second session from the next heartbeat (a different
+        source_id). Only sessions that end before the earliest held-back
+        start are emitted, so the next run re-reads the held-back one whole.
         """
         open_: dict[str, dict] = {}
         done: list[SourceEvent] = []
@@ -122,8 +129,14 @@ class WakapiAdapter(SqlAdapter):
             if entity:
                 cur["files"].add(entity)
 
-        done += [self._session(p, c) for p, c in open_.items()]
-        yield from sorted(done, key=lambda e: (e.watermark_ts, e.source_id))
+        ref = until or datetime.now(timezone.utc)
+        held = [c for c in open_.values() if ref - c["last"] <= HEARTBEAT_GAP]
+        done += [self._session(p, c) for p, c in open_.items()
+                 if ref - c["last"] > HEARTBEAT_GAP]
+        frontier = min((c["start"] for c in held), default=None)
+        yield from sorted((e for e in done
+                           if frontier is None or e.watermark_ts < frontier),
+                          key=lambda e: (e.watermark_ts, e.source_id))
 
     def _session(self, project: str, s: dict) -> SourceEvent:
         minutes = max(1, int((s["last"] - s["start"]).total_seconds() // 60))
