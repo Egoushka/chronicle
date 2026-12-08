@@ -231,16 +231,22 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
+    from .worker import connect
+    conn = connect()
     excluded = collect(args.sources)
+    if args.sources is None or "sessions" in args.sources:
+        from .adapters.sessions import stored_employer_keys
+        stored = stored_employer_keys(conn)
+        if stored:
+            excluded["sessions"] = excluded.get("sessions", set()) | stored
     if not excluded:
+        conn.close()
         # Distinguishable from "clean": collect() logs a line per adapter it
         # built, so an empty result with no such lines means nothing was
         # configured, not that nothing matched.
         log.warning("no adapter reported an excluded thread_key — nothing to do")
         return 0
 
-    from .worker import connect
-    conn = connect()
     try:
         total = 0
         for source, keys in sorted(excluded.items()):

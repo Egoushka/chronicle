@@ -60,6 +60,22 @@ def is_employer(*values: Any) -> bool:
     return False
 
 
+def stored_employer_keys(conn: Any) -> set[str]:
+    """Thread keys of stored `sessions` events that name the employer's folder.
+
+    The fetch-time filter only stops the next ingest; `chronicle.purge` calls this to find what a
+    laxer filter already stored. A thread is dropped whole: one tainted report taints its session.
+    """
+    keys: set[str] = set()
+    with conn.cursor() as cur:
+        cur.execute("SELECT thread_key, text, payload FROM event WHERE source = 'sessions'")
+        for thread_key, text, payload in cur.fetchall():
+            p = payload if isinstance(payload, dict) else {}
+            if thread_key and is_employer(text, p.get("title"), p.get("cwd")):
+                keys.add(thread_key)
+    return keys
+
+
 def _utc(ms: float) -> datetime:
     return datetime.fromtimestamp(ms / 1000, tz=UTC)
 
