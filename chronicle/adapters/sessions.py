@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 
 #: How far back each resume re-reads on top of the watermark: a session's
 #: `updatedAt` moves while it works, and the upsert is a no-op on a repeat.
+# derive: the same re-read the telegram and nytka adapters use (their SYNC_LAG); a repeat is a no-op upsert
 SYNC_LAG = timedelta(minutes=10)
 
 #: A path inside the employer's folder: `<workspace>/work/work/...` on the box,
