@@ -76,9 +76,21 @@ def test_collect_runs_every_detector_over_fake_rows():
         if "oura" in sql:
             return [(date(2026, 12, d), 7.0 + d % 2 / 10, d) for d in range(1, 6)] + \
                    [(date(2026, 12, 6), 3.0, 99)]
+        if "board_state" in sql:
+            return [("Ship the thing", NOW, 77)]
+        if "turn_summary" in sql:
+            return [(date(2026, 11, d), 50 + d) for d in (1, 2, 4, 5, 8, 9)]
         return [(date(2026, 12, 7) - timedelta(days=i),) for i in range(1, 30, 2)]
-    kinds = {s.kind for s in S.collect(q, NOW)}
-    assert kinds == {"contact-gap", "spend", "sleep"}
+    found = S.collect(q, NOW)
+    assert {s.kind for s in found} == {"contact-gap", "spend", "sleep", "agent-gap", "board-done"}
+    assert [s.title for s in found if s.kind == "board-done"] == ["Done: Ship the thing"]
+
+
+def test_agent_gap_fires_past_his_longest_break_only():
+    days = [date(2026, 11, d) for d in (1, 2, 4, 5, 8, 9)]
+    assert S.agent_gap(days, NOW).kind == "agent-gap"
+    assert S.agent_gap(days, datetime(2026, 11, 11, tzinfo=timezone.utc)) is None
+    assert S.agent_gap(days[:3], NOW) is None
 
 
 def fake_store():

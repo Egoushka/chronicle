@@ -159,6 +159,10 @@ def build(source: str):
         from .adapters.api_sources import lastfm_pages
         key, user = _env("LASTFM_API_KEY"), _env("LASTFM_USER")
         return cls(fetch_page=lastfm_pages(key, user)) if key and user else None
+    if source == "sessions":
+        from .adapters.sessions import hub_call
+        base, key = _env("WHEELHOUSE_HUB_URL"), _env("WHEELHOUSE_CHRONICLE_KEY")
+        return cls(fetch_page=hub_call(base, key)) if base and key else None
     if source == "github":
         from .adapters.api_sources import github_pages
         tok = _env("LEDGER_GITHUB_TOKEN")
