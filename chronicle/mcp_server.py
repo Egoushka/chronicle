@@ -27,7 +27,10 @@ API = os.environ.get("CHRONICLE_API_URL", "http://chronicle-api:8030")
 # has no host/port at all and run("sse", host=..., port=...) takes them
 # (mcp/server/mcpserver/server.py, the run() overloads). See __main__ below.
 mcp = MCPServer("chronicle")
-_client = httpx.AsyncClient(base_url=API, timeout=120.0)
+# The API demands a bearer when CHRONICLE_API_TOKEN is set (api.py bearer_token); the MCP is a client of it and shares its env file.
+_TOKEN = os.environ.get("CHRONICLE_API_TOKEN")
+_client = httpx.AsyncClient(base_url=API, timeout=120.0,
+                            headers={"Authorization": f"Bearer {_TOKEN}"} if _TOKEN else {})
 
 
 @mcp.tool()

@@ -8,6 +8,13 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-08
+
+- `chronicle-mcp` sends `Authorization: Bearer $CHRONICLE_API_TOKEN` to the API when the token is set, so the MCP keeps working once the API enforces it (chronicle/mcp_server.py).
+
+### Upgrade
+- Nothing to migrate. The MCP container reads the same `CHRONICLE_API_TOKEN` as the API (one env file).
+
 ## [0.8.1] - 2026-12-08
 
 - `POST /last-contact {name}`: the newest messages with a named person, ordered by time, not relevance; «Егор» / «Єгор» / "Yehor" / "Egor" are one person (chronicle/contact.py).
