@@ -114,7 +114,7 @@ def test_ingest_all_survives_an_unreachable_hub():
 
 
 @pytest.mark.parametrize("value,hit", [
-    ("/home/node/work/work/emp", True), ("in work/emp-api (PR 12)", True), ("see -Users-y-Projects-work-emp-api", True), ("work/personal/x", False), ("/home/node/work/scratch/a", False), ("/Users/y/Projects/work/BISON/x", True), ("-home-node-work-work-emp", True),
+    ("/home/node/work/work/emp", True), ("in work/emp-api (PR 12)", True), ("see -Users-y-Projects-work-emp-api", True), ("work/personal/x", False), ("/home/node/work/scratch/a", False), ("/Users/y/Projects/work/emp/x", True), ("-home-node-work-work-emp", True),
     ("/home/node/work/personal/chronicle", False), ("the work/life balance note", True), (["a", "/x/work/work"], True), (None, False)])
 def test_employer_paths(value, hit):
     assert is_employer(value) is hit
