@@ -44,7 +44,7 @@ Each source's resume point is `source.last_ingested_at`, advanced to the largest
 
 ## Source policy
 
-Every source declares a density, a tier and a bank in [sources.py](../../chronicle/sources.py). The density decides how hard a source is aggregated before anything reaches the segment layer. Indexing short messages one by one was the wrong unit; turning on every source without a policy is the same mistake with the source mix ([CLAUDE.md](../../CLAUDE.md#source-policy--why-it-exists)).
+Every source declares a density, a tier and a bank in [sources.py](../../chronicle/sources.py). The density decides how hard a source is aggregated before anything reaches the segment layer. Indexing short messages one by one was the wrong unit; turning on every source without a policy is the same mistake with the source mix ([CLAUDE.md](../../CLAUDE.md#design-rules-that-are-not-negotiable)).
 
 | Density | Meaning | Sources |
 |---|---|---|
