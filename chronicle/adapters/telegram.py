@@ -135,7 +135,7 @@ class TelegramAdapter(SqlAdapter):
         # `synced_at`, and it is the only column this query is ordered by.
         sql = f"""
             SELECT v.chat_id, v.id, v.chat_title, v.chat_type, v.sender_name,
-                   v.date, v.text, v.media_type, v.reply_to_id,
+                   v.sender_id, v.date, v.text, v.media_type, v.reply_to_id,
                    CASE WHEN v.is_outgoing = 1 THEN 'sent' ELSE 'received' END,
                    v.synced_at
             FROM messages v
@@ -185,7 +185,7 @@ class TelegramAdapter(SqlAdapter):
                      list(self.exclude_chat_ids) or "none")
         for row in self._stream(sql, params):
                 (chat_id, msg_id, chat_title, chat_type, sender_name,
-                 date, text, media_type, reply_to_id, direction, synced_at) = row
+                 sender_id, date, text, media_type, reply_to_id, direction, synced_at) = row
                 ts = coerce_ts(date)          # SQLite hands back TEXT
                 if ts is None:
                     log.warning("skipping %s:%s — unparseable date %r",
@@ -210,6 +210,10 @@ class TelegramAdapter(SqlAdapter):
                         "chat_type": chat_type,
                         "media_type": media_type,
                         "direction": direction,
+                        # Telegram's own id: ground truth for who spoke, and
+                        # what the worker resolves to `person` (ADR-002).
+                        "sender_id": sender_id,
+                        "sender_name": sender_name,
                     },
                     thread_key=f"telegram:{chat_id}",
                     watermark_ts=coerce_ts(synced_at) or ts,
