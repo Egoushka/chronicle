@@ -8,6 +8,8 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-13
+
 ### Fixed
 
 - Telegram events never got a `person_id`: the adapter did not pass Telegram's `sender_id` and the worker never wrote the column, so on a live deployment `person` was empty (no `is_self` row) and every segment's `participant_ids` was `{}`. Ingest now resolves `sender_id` to a `person` row (the sender of an outgoing message is marked `is_self`) and segments carry their `participant_ids`.
