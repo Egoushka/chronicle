@@ -142,3 +142,10 @@ The only required status check is `fast-tier`. `ws ship` posts it after the loca
 - No employer data may reach the store. Two fences: the hub drops work sessions and employer-folder text, and `adapters/sessions.py` `EMPLOYER` drops the same again. A folder pattern must not demand a slash after the folder name (a report says `` `~/Projects/work` ``); it stops at a word character or dash instead. Employer names without a folder path cannot be matched; that is accepted.
 - A filter change only affects the next ingest. `python -m chronicle.purge --source sessions` (run by the homelab nightly) deletes stored threads that the pattern now matches.
 - A signal `collect` returns must not depend on `signal_raised`: `raised` lists only stamped ids that are also found, so a query that excludes what it already raised makes the signal vanish from `/signals` on the next call.
+
+## Landing
+
+This repo lands directly through the landing service (`land = true` in the workspace `repos.toml`, chargehand `land serve`, D-274): `ws ship` hands the commit to the service, which merges it onto its own main, runs the check once on the merged tree, pushes GitHub (the saved copy) and answers with one verdict; no PR, no rebase turn. A change to a workflow, CODEOWNERS or a guard or secrets-policy path stays a PR (a second reader).
+- Check: `bash -n` on the scripts and hooks, then `pytest tests/` in a `.venv` made by uv (pytest and numpy, rebuilt only when `pyproject.toml` changes), about 30 s cold. The pgvector migration smoke test needs Postgres and runs in CI.
+- After a landing GitHub sees an owner push to `main`: `ci` (tests, migrations, secrets scan, the noreply-address check on every commit) and `readme` run as after a merge. Images are built on a `v*` tag; Renovate opens the homelab pin bump after a release.
+- Gotcha: the CI job `secrets` rejects any commit whose author or committer address is not a GitHub noreply one, so commit with a noreply identity.
