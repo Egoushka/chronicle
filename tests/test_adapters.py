@@ -291,6 +291,13 @@ def test_telegram_timestamps_are_datetimes_not_text(telegram_db):
         "event.ts is TIMESTAMPTZ; naive values would be read as local time"
 
 
+def test_telegram_events_carry_the_sender_id(telegram_db):
+    """The worker resolves `payload.sender_id` to a person (ADR-002); an adapter
+    that drops it leaves event.person_id NULL for every message, as it did."""
+    events = list(TelegramAdapter(telegram_db, exclude_bot_chats=False).fetch())
+    assert events and all(e.payload["sender_id"] is not None for e in events)
+
+
 def test_telegram_thread_key_partitions_by_chat(telegram_db):
     """Regression: telegram was the only adapter that never set thread_key.
 

@@ -13,6 +13,7 @@ Every stage therefore checkpoints. An OOM kill costs one batch, not the run.
     python -m chronicle.worker fit-gaps    # measure per-thread session gaps
     python -m chronicle.worker segment     # event -> segment
     python -m chronicle.worker resegment --thread K   # rebuild threads at a cap
+    python -m chronicle.worker link-people # one-off: person_id/participant_ids for stored telegram
     python -m chronicle.worker embed       # segment.embedding
     python -m chronicle.worker enrich      # summary/topics/facts (slow, optional)
     python -m chronicle.worker all         # the above, in order
@@ -141,6 +142,58 @@ def cmd_ingest(args) -> int:
     return 0
 
 
+def _sender_key(e) -> int | str | None:
+    """Who spoke, as a key `_people_for` resolves: Telegram's own sender id,
+    "self" for an outgoing message whose export carries no id, None for every
+    other source."""
+    if e.source != "telegram":
+        return None
+    sid = (e.payload or {}).get("sender_id")
+    if sid is not None:
+        return int(sid)
+    return "self" if (e.payload or {}).get("direction") == "sent" else None
+
+
+def _people_for(cur, batch) -> dict[int | str, int]:
+    """sender key -> person_id for every sender in the batch.
+
+    Telegram's `sender_id` is ground truth (ADR-002): no phonetic matching,
+    no model. The owner is the sender of an OUTGOING message, and is marked
+    `is_self`; before this the column was never written, so `person` stayed
+    empty and every segment's `participant_ids` was `{}` on a live deployment
+    (2026-12-13, 706k events, 85k segments).
+    """
+    seen: dict[int | str, tuple[str, bool]] = {}
+    for e in batch:
+        key = _sender_key(e)
+        if key is None:
+            continue
+        mine = e.payload.get("direction") == "sent"
+        name, was_mine = seen.get(key, (None, False))
+        seen[key] = (name or e.payload.get("sender_name") or e.actor or str(key),
+                     was_mine or mine)
+    ids: dict[int | str, int] = {}
+    for key, (name, mine) in seen.items():
+        if key == "self":
+            cur.execute("""SELECT person_id FROM person WHERE is_self
+                            ORDER BY person_id LIMIT 1""")
+            row = cur.fetchone()
+            if row is None:
+                cur.execute("""INSERT INTO person (display_name, is_self)
+                               VALUES ('me', TRUE) RETURNING person_id""")
+                row = cur.fetchone()
+            ids[key] = row[0]
+            continue
+        cur.execute(
+            """INSERT INTO person (display_name, telegram_user_id, is_self)
+               VALUES (%s, %s, %s)
+               ON CONFLICT (telegram_user_id)
+                 DO UPDATE SET is_self = person.is_self OR EXCLUDED.is_self
+               RETURNING person_id""", (name, key, mine))
+        ids[key] = cur.fetchone()[0]
+    return ids
+
+
 def _write_events(conn, batch) -> list[str]:
     """Upsert a batch; return the keys of EXISTING events whose text changed.
 
@@ -166,17 +219,20 @@ def _write_events(conn, batch) -> list[str]:
 
     from .redact import redact, redact_obj
 
-    rows = [(e.source, e.source_id, e.ts, e.kind, e.actor, redact(e.text)[0],
-             json.dumps(redact_obj(e.payload)[0], default=str),
-             e.reply_to, e.thread_key) for e in batch]
     changed: list[str] = []
     with conn.cursor() as cur:
+        people = _people_for(cur, batch)
+        rows = [(e.source, e.source_id, e.ts, e.kind, e.actor, redact(e.text)[0],
+                 json.dumps(redact_obj(e.payload)[0], default=str),
+                 e.reply_to, e.thread_key, people.get(_sender_key(e)))
+                for e in batch]
         cur.executemany(
             """INSERT INTO event (source, source_id, ts, kind, actor, text,
-                                  payload, reply_to, thread_key)
-               VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
+                                  payload, reply_to, thread_key, person_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s)
                ON CONFLICT (source, source_id, ts) DO UPDATE
-                  SET text = EXCLUDED.text, payload = EXCLUDED.payload
+                  SET text = EXCLUDED.text, payload = EXCLUDED.payload,
+                      person_id = coalesce(EXCLUDED.person_id, event.person_id)
                 WHERE event.text IS DISTINCT FROM EXCLUDED.text
                   AND EXCLUDED.text <> ''
                RETURNING source || ':' || source_id, ingested_at < now()""",
@@ -545,7 +601,10 @@ def _segment_fields(g: list[tuple], thread_key: str, density: str,
             _substantive(g) if density == "narrative" else True,
             # The cap is part of what produced this row; a sweep leaves
             # threads cut at different caps, and this is how to tell them apart.
-            f"{SEGMENTER_VERSION}/m{max_messages}")
+            f"{SEGMENTER_VERSION}/m{max_messages}",
+            # event.person_id (r[8]) is the person row of the sender; NULL for
+            # sources that have no people, which leaves the array empty.
+            sorted({r[8] for r in g if len(r) > 8 and r[8] is not None}))
 
 
 def _insert_segment(cur, thread_key: str, fields: tuple) -> None:
@@ -553,8 +612,8 @@ def _insert_segment(cur, thread_key: str, fields: tuple) -> None:
         """INSERT INTO segment
              (thread_key, sources, started_at, ended_at, event_count,
               source_event_ids, raw_text, embed_text, is_substantive,
-              segmenter_version)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (thread_key, *fields))
+              segmenter_version, participant_ids)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (thread_key, *fields))
 
 
 def _update_segment(cur, segment_id: int, fields: tuple) -> None:
@@ -566,7 +625,7 @@ def _update_segment(cur, segment_id: int, fields: tuple) -> None:
               SET sources = %s, started_at = %s, ended_at = %s, event_count = %s,
                   source_event_ids = %s, raw_text = %s, embed_text = %s,
                   is_substantive = %s, segmenter_version = %s,
-                  embedding = NULL, lemmatized_text = NULL,
+                  participant_ids = %s, embedding = NULL, lemmatized_text = NULL,
                   embedder_version = NULL, enriched_at = NULL,
                   gate_p = NULL, gate_version = NULL
             WHERE segment_id = %s""", (*fields, segment_id))
@@ -921,6 +980,73 @@ def _cite(cur, kind: str, projection_id: int, refs: list[list[str]]) -> None:
         [(kind, projection_id, src, sid) for src, sid in refs])
 
 
+def cmd_link_people(args) -> int:
+    """Backfill `event.person_id` and `segment.participant_ids` for Telegram.
+
+    Ingest links new events; this links the ones stored before it did. It
+    re-reads the whole telegram source once (sender ids are not in the stored
+    payload), touches only events whose `person_id` is still NULL, then
+    rebuilds `participant_ids` for the segments that cite them. Safe to run
+    twice: the second run finds nothing to link.
+    """
+    from .doctor import build
+
+    ad = build("telegram")
+    if ad is None:
+        log.info("telegram not configured; nothing to link")
+        return 0
+    conn = connect()
+    linked = 0
+    for batch in _chunked(ad.fetch(since=None), BATCH_SIZE):
+        with conn.cursor() as cur:
+            people = _people_for(cur, batch)
+            pairs = [(e.source_id, people[_sender_key(e)]) for e in batch
+                     if _sender_key(e) in people]
+            if pairs:
+                sids, pids = zip(*pairs)
+                cur.execute(
+                    """UPDATE event e SET person_id = k.pid
+                         FROM unnest(%s::text[], %s::bigint[]) AS k(sid, pid)
+                        WHERE e.source = 'telegram' AND e.source_id = k.sid
+                          AND e.person_id IS NULL""", (list(sids), list(pids)))
+                linked += cur.rowcount
+        conn.commit()
+    log.info("linked %d telegram events to people", linked)
+
+    # Segments: one pass in id ranges, so an interrupted run resumes by rerun
+    # (it only picks segments whose array is still empty).
+    done = 0
+    while True:
+        with conn.cursor() as cur:
+            cur.execute(
+                """WITH todo AS (
+                     SELECT segment_id, source_event_ids FROM segment
+                      WHERE 'telegram' = ANY(sources)
+                        AND cardinality(participant_ids) = 0
+                        AND segment_id > %s
+                      ORDER BY segment_id LIMIT 2000),
+                   parts AS (
+                     SELECT t.segment_id,
+                            coalesce(array_agg(DISTINCT e.person_id)
+                                     FILTER (WHERE e.person_id IS NOT NULL),
+                                     '{}') AS ids
+                       FROM todo t
+                       CROSS JOIN LATERAL unnest(t.source_event_ids) AS k(key)
+                       LEFT JOIN event e ON e.source = 'telegram'
+                            AND e.source_id = substr(k.key, length('telegram:') + 1)
+                      GROUP BY t.segment_id)
+                   UPDATE segment s SET participant_ids = p.ids
+                     FROM parts p WHERE s.segment_id = p.segment_id
+                   RETURNING s.segment_id""", (done,))
+            got = cur.fetchall()
+        conn.commit()
+        if not got:
+            break
+        done = max(r[0] for r in got)
+    log.info("participant_ids rebuilt up to segment %d", done)
+    return 0
+
+
 # ---------------------------------------------------------------------------
 
 COMMANDS = {
@@ -930,6 +1056,7 @@ COMMANDS = {
     "resegment": cmd_resegment,
     "embed": cmd_embed,
     "enrich": cmd_enrich,
+    "link-people": cmd_link_people,
 }
 
 

@@ -75,8 +75,9 @@ class Telegram:
     def say(self, msg_id: int, minute: int, text: str, media: str | None = None,
             who: str = "Anna") -> None:
         s = sqlite3.connect(self.path)
-        s.execute("INSERT INTO messages VALUES (?,111,'Anna','user',1,?,?,?,?,NULL,?,?)",
-                  (msg_id, "me" if who == "me" else "Anna", text,
+        s.execute("INSERT INTO messages VALUES (?,111,'Anna','user',?,?,?,?,?,NULL,?,?)",
+                  (msg_id, 99 if who == "me" else 1,
+                   "me" if who == "me" else "Anna", text,
                    (T0 + timedelta(minutes=minute)).isoformat(), int(who == "me"),
                    self._tick(), media))
         s.commit()
@@ -211,6 +212,27 @@ def run() -> int:
     worker.cmd_segment(args)
     check("run 3: the conversation EXTENDED, not split",
           q("SELECT count(*), max(event_count) FROM segment")[0], (1, 7))
+
+    # --- people: sender ids resolve to person rows (ADR-002) ------------------
+    # Regression: on the live deployment event.person_id was never written, so
+    # `person` was empty and every segment's participant_ids was {}.
+    check("people: one person per sender id, the owner marked",
+          q("SELECT count(*), count(*) FILTER (WHERE is_self) FROM person")[0], (2, 1))
+    check("people: every telegram event is linked",
+          q("SELECT count(*) FROM event WHERE source = 'telegram' AND person_id IS NULL")[0][0], 0)
+    check("people: the segment names both speakers",
+          q("SELECT cardinality(participant_ids) FROM segment")[0][0], 2)
+    # link-people backfills what was stored before ingest linked it.
+    with psycopg.connect(URL) as c:
+        c.execute("UPDATE event SET person_id = NULL")
+        c.execute("UPDATE segment SET participant_ids = '{}'")
+    worker.cmd_link_people(args)
+    check("link-people: events relinked",
+          q("SELECT count(*) FROM event WHERE person_id IS NULL")[0][0], 0)
+    check("link-people: participants rebuilt",
+          q("SELECT cardinality(participant_ids) FROM segment")[0][0], 2)
+    check("link-people: a second run adds no person",
+          q("SELECT count(*) FROM person")[0][0], 2)
 
     # --- run 4: five hours later is a new conversation -----------------------
     for i in range(3):
