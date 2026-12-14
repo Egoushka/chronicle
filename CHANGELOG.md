@@ -8,6 +8,8 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-14
+
 ### Added
 
 - Signal `awaiting-reply` on `GET /signals` (`memory:awaiting-reply` in kiwi): a person wrote, he has sent nothing in that thread since, and the wait is longer than he normally takes. The yardstick is his own reply latencies (an inbound message to his next message in its thread): that sender's when he has at least 3 of them, otherwise everyone's, beyond median + 2 spread and no longer than the slowest answer he ever gave in that pool (a longer wait is dormant, not an open wait, which also keeps the first poll after the upgrade to the threads still open); with fewer than 3 replies on record it says nothing. Threads join on In-Reply-To/References, so a reply that cites any message of the thread counts. The title and detail carry the sender's name and the wait, never the subject or text.
