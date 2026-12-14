@@ -171,6 +171,17 @@ def build(source: str):
             except OSError:
                 key = None
         return cls(fetch_page=hub_call(base, key)) if base and key else None
+    if source == "selfmarks":
+        from .adapters.selfmarks import feed_call
+        base, token = _env("SELFMARKS_URL"), _env("SELFMARKS_TOKEN")
+        # A token file wins over a value, like the sessions key: a mounted file never goes stale or into an env.
+        path = _env("SELFMARKS_TOKEN_FILE")
+        if path:
+            try:
+                token = Path(path).read_text(encoding="utf-8").strip() or token
+            except OSError:
+                token = None
+        return cls(fetch_page=feed_call(base, token)) if base and token else None
     if source == "github":
         from .adapters.api_sources import github_pages
         tok = _env("LEDGER_GITHUB_TOKEN")

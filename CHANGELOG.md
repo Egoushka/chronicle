@@ -8,6 +8,14 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-14
+
+### Added
+
+- New source `selfmarks` (self-knowledge app, slice 1; closes #100): the owner's felt-change marks (better, same, worse, with a size), pulled from the approvals server's `GET /selfmarks/events`. One event per mark, keyed by its id and dated by when it was felt; an undo or a redo flips `undone` on the same event, and a mark entered after the moment carries `late`. Only `has_word` is read, never the word. A wrong token fails the run loudly and ingests nothing.
+
+**Upgrade:** nothing to migrate. The source is off until `SELFMARKS_URL` and `SELFMARKS_TOKEN` (or `SELFMARKS_TOKEN_FILE`) are set (`.env.example`); `make doctor` reports SKIP until then. The token is the `chronicle=<token>` entry in approvals' `APPROVALS_SOURCE_TOKENS`.
+
 ## [0.9.5] - 2026-12-13
 
 ### Fixed

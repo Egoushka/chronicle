@@ -60,6 +60,16 @@ POLICIES: list[SourcePolicy] = [
         "become 10^6 meaningless rows.",
     ),
     SourcePolicy(
+        "selfmarks", Density.DISCRETE, Tier.BEHAVIOUR, None,
+        "The owner's own felt-change marks (better, same or worse, with a "
+        "size), each stamped with when it was felt and whether it was entered "
+        "later, read from the approvals server's feed. Lets a sleep or work "
+        "pattern sit beside how it felt.",
+        "The word he may attach never leaves approvals: only `has_word` is "
+        "read. No score, no threshold, no medical wording in the text. No "
+        "Hindsight bank.",
+    ),
+    SourcePolicy(
         "sessions", Density.DISCRETE, Tier.BEHAVIOUR, None,
         "What the owner did with his agents and on his board: each session's "
         "last report and each board item's state changes, read from the "
