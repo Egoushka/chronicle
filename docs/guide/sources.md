@@ -19,7 +19,7 @@ A source takes three things, and then a check:
 | Tier | Set up from `.env` | Needs a page fetcher first |
 |---|---|---|
 | 1, core | `telegram`, `wakapi`, `dawarich` | `calendar` |
-| 2, behaviour | `firefly`, `lastfm`, `forgejo` | `jira` |
+| 2, behaviour | `firefly`, `lastfm`, `forgejo`, `selfmarks` | `jira` |
 | 3, artifact | `immich`, `paperless`, `karakeep`, `github` | `gmail`, `notion`, `linkedin`, `slack` |
 | 4, ambient | `miniflux`, `owntracks`, `nytka` | none |
 
@@ -82,6 +82,8 @@ Each source also has a density, which decides how its events are aggregated and 
 **github** (narrative) reads the owner's history ledger, one JSON line per dated event (merged PR, direct commit, release, issue, decision, audit, session), from the `events.jsonl` asset of the `ledger` release of a repository ([api_sources.py](../../chronicle/adapters/api_sources.py), `github_pages`). The asset is downloaded once per run with a read-only token and cut into windows in memory; an event reads `[<repo>] <title>`, keeps the ledger id as its source id, and takes the thread key `github:<repo>`. Without `LEDGER_GITHUB_TOKEN` the source is skipped. The ledger is only as fresh as its last publish: `/freshness` calls the source silent once it is quiet for twice its usual gap.
 
 **karakeep** (discrete) reads link and text bookmarks from Karakeep's SQLite file, with any note attached ([karakeep.py](../../chronicle/adapters/karakeep.py)). An event holds the title, description, body and note, or the URL when all of those are empty.
+
+**selfmarks** (discrete) reads the owner's felt-change marks (better, same or worse, with a size of 1 to 3) from the approvals server's `GET /selfmarks/events` ([selfmarks.py](../../chronicle/adapters/selfmarks.py)). Set `SELFMARKS_URL` and `SELFMARKS_TOKEN` (or `SELFMARKS_TOKEN_FILE`); the token is the `chronicle=<token>` entry of approvals' `APPROVALS_SOURCE_TOKENS`. One event per mark, keyed by the mark's id and dated by when it was felt; an undo or a redo changes the same event, and a mark entered after the moment says so. The optional word never leaves approvals, only whether there is one. Every run reads the whole feed, which is a few marks a day, and a wrong token fails the run with the HTTP status and ingests nothing.
 
 `gmail`, `notion`, `linkedin` and `slack` are listed under [Sources you cannot connect yet](#sources-you-cannot-connect-yet).
 
