@@ -148,3 +148,12 @@ life. `make test` fails if an adapter has no policy, or if `dawarich` and
    mailbox is mostly machines: only `MAIL_FOLDERS` (default INBOX), and
    List-Unsubscribe, `Precedence: bulk|list|junk` and `Auto-Submitted` mail is
    dropped before it becomes an event.
+55. **mail threads join on stored ids, not on text.** An event's `payload.refs`
+   are the ids it answers (In-Reply-To, References) hashed as `source_id` is
+   (`sha1(account/Message-ID)[:20]`), so mail ingested before sent mail existed
+   still joins: its `source_id` IS the id a reply points at. His sent folders
+   (`MAIL_SENT_FOLDERS`, default the Gmail and plain-IMAP names; a missing one
+   is skipped) are `kind="sent"`. A folder name may hold a space
+   (`[Gmail]/Sent Mail`), so the folder lists split on commas only.
+   `signals.awaiting_reply` reads both kinds; a reply cites any message of the
+   thread, so it joins by union-find, not by the newest message id.

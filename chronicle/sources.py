@@ -171,7 +171,8 @@ POLICIES: list[SourcePolicy] = [
         "mail", Density.DISCRETE, Tier.ARTIFACT, "personal",
         "Mail the owner received or wrote, from the mail-sync Maildir: sender, "
         "subject and a two-line snippet. Complements telegram for anything "
-        "formal.",
+        "formal. His sent folders are `kind=sent` events: they let "
+        "`signals.awaiting_reply` see that he answered.",
         "A mailbox is mostly machines. Only the configured folders, and bulk, "
         "list and auto-submitted mail is dropped in the adapter.",
     ),

@@ -103,6 +103,37 @@ def test_mail_resumes_by_arrival_and_excludes_senders(maildir):
         since=datetime(2026, 1, 1, tzinfo=UTC))) == []
 
 
+def test_sent_mail_is_a_distinct_kind_with_the_same_privacy(maildir):
+    out = {"From": "Me <me@example.org>", "To": "Ann Example <ann@example.org>, bob@example.org",
+           "Subject": "Re: Lunch on Friday?", "Message-ID": "<9@example.org>", "In-Reply-To": "<1@example.org>",
+           "References": "<0@example.org> <1@example.org>", "Date": "Mon, 02 Mar 2026 12:00:00 +0000"}
+    _msg(maildir, "1772452800.9_1.host,U=9:2,S", "[Gmail]/Sent Mail", out,
+         "Noon works.\n\nOn Mon, Ann wrote:\n> quoted\n")
+    _msg(maildir, "1772452900.8_1.host,U=8:2,S", "[Gmail]/Sent Mail",
+         {**out, "Message-ID": "<8@example.org>", "Auto-Submitted": "auto-replied"}, "I am away")
+    since = datetime(2026, 1, 1, tzinfo=UTC)
+    evs = {e.kind: e for e in MailAdapter(maildir).fetch(since=since)}
+    assert set(evs) == {"message", "sent"}
+    sent = evs["sent"]
+    assert sent.text == "To Ann Example and 1 more: Re: Lunch on Friday? - Noon works."
+    assert sent.actor == "me@example.org" and sent.thread_key == "mail:acct-1:[Gmail]/Sent Mail"
+    assert "quoted" not in sent.text and "<" not in str(sent.payload)
+    # the reply names the message it answers by the id that message's own source_id carries
+    assert evs["message"].source_id in sent.payload["refs"] and evs["message"].payload["refs"] == []
+    # the same exclusion that drops a sender drops his mail to them
+    assert [e.kind for e in MailAdapter(maildir, exclude_senders=("bob@",)).fetch(since=since)] == ["message"]
+    # configurable: no sent folders, no sent events
+    assert [e.kind for e in MailAdapter(maildir, sent_folders=()).fetch(since=since)] == ["message"]
+
+
+def test_folder_lists_may_hold_spaces_and_none_turns_a_list_off():
+    from chronicle.adapters.mail import SENT_FOLDERS, parse_folders
+    assert parse_folders(None, SENT_FOLDERS) == SENT_FOLDERS
+    assert parse_folders("[Gmail]/Sent Mail, Sent", ()) == ("[Gmail]/Sent Mail", "Sent")
+    assert parse_folders("none", SENT_FOLDERS) == ()
+    assert "[Gmail]/Sent Mail" in SENT_FOLDERS
+
+
 def test_mail_policy_and_no_sample_echo():
     assert BY_SOURCE["mail"] and BY_SOURCE["oura"]
     assert MailAdapter.show_sample is False

@@ -8,6 +8,13 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Added
+
+- Signal `awaiting-reply` on `GET /signals` (`memory:awaiting-reply` in kiwi): a person wrote, he has sent nothing in that thread since, and the wait is longer than he normally takes. The yardstick is his own reply latencies (an inbound message to his next message in its thread): that sender's when he has at least 3 of them, otherwise everyone's, beyond median + 2 spread; with fewer than 3 replies on record it says nothing. Threads join on In-Reply-To/References, so a reply that cites any message of the thread counts. The title and detail carry the sender's name and the wait, never the subject or text.
+- The `mail` adapter also reads his sent folders as `kind="sent"` events (`To <name>: <subject> - <snippet>`, same snippet, redaction, bulk/auto-submitted filter and `show_sample = False` as inbound). Every mail event now carries `payload.refs`, the ids of the messages it answers hashed like `source_id`, so no raw Message-ID is stored; `from_name` joins `from` on inbound mail.
+
+**Upgrade:** nothing to migrate. `MAIL_SENT_FOLDERS` (comma or newline separated; default `[Gmail]/Sent Mail`, `Sent`, `Sent Items`, `Sent Messages`, a folder that is not on disk is skipped; `none` turns it off) needs no change on the stack that mirrors Gmail. `MAIL_FOLDERS` is now split on commas only, because a folder name may hold a space; the default `INBOX` is unaffected. Mail already ingested has no `refs` but still joins, because its `source_id` is the id a reply points at; sent mail is read from the first `ingest --tier 4` after the upgrade (the adapter's 365-day backfill).
+
 ## [0.9.6] - 2026-12-14
 
 ### Added
