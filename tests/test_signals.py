@@ -144,49 +144,57 @@ def mail(n, ts, sent=False, sender="ann@example.org", refs=(), name="Ann"):
 
 
 def answered(first, count, sender, latency, start=T0, step=timedelta(days=2)):
-    """`count` threads from `sender`, each answered after `latency`; ids from `first`."""
+    """`count` threads from `sender`, each answered after `latency` (a delay, or a list of one per thread)."""
     out = []
     for i in range(count):
+        latency_i = latency[i] if isinstance(latency, list) else latency
         t = start + i * step
-        out += [mail(first + 2 * i, t, sender=sender), mail(first + 2 * i + 1, t + latency, True, refs=(first + 2 * i,))]
+        out += [mail(first + 2 * i, t, sender=sender), mail(first + 2 * i + 1, t + latency_i, True, refs=(first + 2 * i,))]
     return out
 
 
 LATER = T0 + timedelta(days=30)
+# His usual answers to Ann: median 3 h, spread 1.5 h, so the line is about 6 h; the slowest was 48 h.
+USUAL = [2 * H, 2 * H, 3 * H, 4 * H, 48 * H]
+DAY = timedelta(days=1)
+
+
+def usual(first=10, sender="ann@example.org"):
+    return answered(first, len(USUAL), sender, USUAL)
 
 
 def test_awaiting_reply_fires_when_the_wait_outlasts_his_usual_latency():
-    hist = answered(10, 4, "ann@example.org", 2 * H)
-    got = S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=3))], LATER)
+    hist = usual()
+    got = S.awaiting_reply(hist + [mail(1, LATER - DAY)], LATER)
     assert [(s.kind, s.subject, s.evidence) for s in got] == [("awaiting-reply", "Ann", [1])]
     assert got[0].title == "Ann is waiting for your reply"
-    assert got[0].value == 3 * 24 and got[0].baseline == 2
+    assert got[0].value == 24 and got[0].baseline == 3
 
 
 def test_awaiting_reply_is_silent_inside_his_normal_wait():
-    hist = answered(10, 4, "ann@example.org", 2 * H)
+    hist = usual()
     assert S.awaiting_reply(hist + [mail(1, LATER - H)], LATER) == []
 
 
 def test_his_slow_replies_to_that_sender_set_the_bar_not_everyone_elses():
     slow = answered(10, 3, "ann@example.org", timedelta(days=6))
     fast = answered(30, 6, "bob@example.org", H, start=T0 + timedelta(days=1))
-    waiting = mail(1, LATER - timedelta(days=3))
+    waiting = mail(1, LATER - DAY)
     assert S.awaiting_reply(slow + fast + [waiting], LATER) == []
     # a sender he has never answered is measured against everyone: there it is overdue
-    stranger = mail(2, LATER - timedelta(days=3), sender="cy@example.org", name="Cy")
+    stranger = mail(2, LATER - DAY, sender="cy@example.org", name="Cy")
     assert [s.subject for s in S.awaiting_reply(slow + fast + [stranger], LATER)] == ["Cy"]
 
 
 def test_a_sender_with_little_history_falls_back_to_all_senders():
-    hist = answered(10, 2, "ann@example.org", 2 * H) + answered(30, 3, "bob@example.org", 2 * H,
+    hist = answered(10, 2, "ann@example.org", 2 * H) + answered(30, len(USUAL), "bob@example.org", USUAL,
                                                                  start=T0 + timedelta(days=1))
-    assert len(S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=3))], LATER)) == 1
+    assert len(S.awaiting_reply(hist + [mail(1, LATER - DAY)], LATER)) == 1
 
 
 def test_an_in_thread_reply_clears_it_even_when_it_answers_a_later_message():
-    hist = answered(10, 4, "ann@example.org", 2 * H)
-    wrote = LATER - timedelta(days=3)
+    hist = usual()
+    wrote = LATER - DAY
     thread = [mail(1, wrote), mail(2, wrote + H, refs=(1,)),                    # she wrote twice
               mail(3, wrote + 2 * H, sent=True, refs=(1,))]                      # his answer cites the first
     assert S.awaiting_reply(hist + thread, LATER) == []
@@ -197,10 +205,10 @@ def test_an_in_thread_reply_clears_it_even_when_it_answers_a_later_message():
 
 
 def test_her_follow_up_after_his_reply_is_waiting_again_from_the_newest_message():
-    hist = answered(10, 4, "ann@example.org", 2 * H)
+    hist = usual()
     old = LATER - timedelta(days=9)
     thread = [mail(1, old), mail(2, old + H, sent=True, refs=(1,)),
-              mail(3, LATER - timedelta(days=3), refs=(2,))]
+              mail(3, LATER - DAY, refs=(2,))]
     got = S.awaiting_reply(hist + thread, LATER)
     assert [s.evidence for s in got] == [[3]]
 
@@ -213,15 +221,15 @@ def test_fewer_than_three_past_replies_derive_nothing():
 
 
 def test_mail_from_himself_is_not_a_person_waiting():
-    hist = answered(10, 4, "ann@example.org", 2 * H)
-    assert S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=3), sender=ME)], LATER) == []
+    hist = usual()
+    assert S.awaiting_reply(hist + [mail(1, LATER - DAY, sender=ME)], LATER) == []
 
 
 def test_awaiting_reply_is_raised_once_per_thread_as_the_wait_grows():
-    hist = answered(10, 4, "ann@example.org", 2 * H)
-    waiting = [mail(1, LATER - timedelta(days=3)), mail(2, LATER - timedelta(days=3), sender="ann@example.org")]
+    hist = usual()
+    waiting = [mail(1, LATER - DAY), mail(2, LATER - DAY, sender="ann@example.org")]
     first = S.awaiting_reply(hist + waiting, LATER)
-    again = S.awaiting_reply(hist + waiting + answered(50, 2, "bob@example.org", 5 * H), LATER + timedelta(days=2))
+    again = S.awaiting_reply(hist + waiting + answered(50, 2, "bob@example.org", 5 * H), LATER + 6 * H)
     assert len({s.key for s in first}) == 2, "two threads from one sender on one day stay two signals"
     assert {s.key for s in first} == {s.key for s in again}
     q, clock = fake_store()
@@ -248,15 +256,15 @@ def test_collect_over_a_maildir_with_sent_mail_and_bulk(tmp_path):
     from chronicle.adapters.mail import MailAdapter
     d = lambda dt: dt.strftime("%a, %d %b %Y %H:%M:%S +0000")
     epoch = lambda dt: int(dt.timestamp())
-    for n in range(4):
+    for n in range(len(USUAL)):
         t = T0 + timedelta(days=2 * n)
         _write(tmp_path, "INBOX", f"{epoch(t)}.{n}_1.host,U={n}:2,S",
                {"From": "Ann <ann@example.org>", "To": ME, "Subject": f"q{n}", "Message-ID": f"<in{n}@x>", "Date": d(t)})
-        t2 = t + 2 * H
+        t2 = t + USUAL[n]
         _write(tmp_path, "[Gmail]/Sent Mail", f"{epoch(t2)}.{n}_2.host,U={n}:2,S",
                {"From": ME, "To": "Ann <ann@example.org>", "Subject": f"Re: q{n}", "Message-ID": f"<out{n}@x>",
                 "In-Reply-To": f"<in{n}@x>", "References": f"<in{n}@x>", "Date": d(t2)})
-    wrote = LATER - timedelta(days=3)
+    wrote = LATER - DAY
     _write(tmp_path, "INBOX", f"{epoch(wrote)}.9_1.host,U=9:2,S",
            {"From": "Ann <ann@example.org>", "To": ME, "Subject": "still there?", "Message-ID": "<open@x>", "Date": d(wrote)})
     for i, extra in enumerate(({"List-Unsubscribe": "<mailto:u@x>"}, {"Precedence": "bulk"}, {"Auto-Submitted": "auto-generated"})):
@@ -273,3 +281,55 @@ def test_collect_over_a_maildir_with_sent_mail_and_bulk(tmp_path):
     got = [s for s in S.collect(q, LATER) if s.kind == "awaiting-reply"]
     assert [(s.subject, len(s.evidence)) for s in got] == [("Ann", 1)]
     assert got[0].at == wrote
+
+
+# --------------------------------------------------------------------------
+#  dormant: a wait longer than he has ever taken to answer is not an open wait
+# --------------------------------------------------------------------------
+
+def test_a_wait_longer_than_his_slowest_answer_raises_nothing():
+    assert max(USUAL) == 48 * H
+    assert S.awaiting_reply(usual() + [mail(1, LATER - 49 * H)], LATER) == []
+    assert S.awaiting_reply(usual() + [mail(1, LATER - 365 * DAY)], LATER) == []
+
+
+def test_a_wait_between_his_line_and_his_slowest_answer_is_raised():
+    for wait in (7 * H, 24 * H, 48 * H):
+        got = S.awaiting_reply(usual() + [mail(1, LATER - wait)], LATER)
+        assert [s.evidence for s in got] == [[1]], wait
+    assert S.awaiting_reply(usual() + [mail(1, LATER - 5 * H)], LATER) == [], "inside his usual wait"
+
+
+def test_the_slowest_answer_is_taken_from_the_same_pool_as_the_line():
+    ann = answered(10, 5, "ann@example.org", [2 * H, 2 * H, 3 * H, 4 * H, 10 * H])
+    bob = answered(30, 6, "bob@example.org", [H, H, H, H, H, 20 * DAY], start=T0 + DAY)
+    assert S.awaiting_reply(ann + bob + [mail(1, LATER - 15 * H)], LATER) == [], "past the slowest he gave Ann"
+    assert [s.evidence for s in S.awaiting_reply(ann + bob + [mail(1, LATER - 8 * H)], LATER)] == [[1]]
+
+
+def _as_rows(mails):
+    return [(m.event_id, m.node, m.ts, "sent" if m.sent else "message", m.sender, m.name, m.refs) for m in mails]
+
+
+def test_first_poll_over_a_year_of_unanswered_threads_returns_only_the_open_ones():
+    """No cursor, and kiwi's first cursor (its own now): `raised` stamps every signal true at that moment,
+    so what `collect` finds is exactly what arrives. A year of old unanswered threads must not."""
+    first_poll = LATER + 2 * DAY
+    backlog = [mail(100 + i, LATER - age, name="Ann")
+               for i, age in enumerate([H, 3 * H, 6 * H, 24 * H, 30 * H, 48 * H, 49 * H, 72 * H]
+                                       + [d * DAY for d in range(3, 366)])]
+    ages = {m.event_id: (LATER - m.ts) for m in backlog}
+    rows = _as_rows(usual() + backlog)
+
+    def q(sql, params=()):
+        return rows if "source = 'mail'" in sql else []
+    found = [s for s in S.collect(q, LATER) if s.kind == "awaiting-reply"]
+    assert sorted(ages[s.evidence[0]] for s in found) == [6 * H, 24 * H, 30 * H, 48 * H]
+    assert len(backlog) > 360
+
+    store, clock = fake_store()
+    for cursor in (None, clock[0]):
+        got = S.raised(store, found, cursor)
+        assert len(got) == 4 and all(r["title"] == "Ann is waiting for your reply" for r in got)
+    # two days on, every one of them has outlasted his slowest answer: nothing is left open, nothing floods back
+    assert [s for s in S.collect(q, first_poll) if s.kind == "awaiting-reply"] == []
