@@ -160,10 +160,13 @@ def awaiting_reply(mails: list[MailEvent], now: datetime) -> list[Signal]:
     own past reply latencies (an inbound message to his next message in its
     thread): that sender's if he has at least 3 of them, else everyone's;
     fewer than 3 anywhere says nothing. Beyond median + 2 spread, same as
-    `_outlier`, but not also beyond his slowest ever: that would only fire once
-    nobody expects an answer. `at` is when the message arrived, not when the
-    wait crossed the line, because the line moves as his history grows and the
-    key must not.
+    `_outlier`, and no longer than the slowest answer he has ever given in that
+    pool: a wait past that is dormant (he has never taken so long to answer
+    anyone, so it is not an open wait). The upper bound is also what keeps the
+    first poll after a deploy small: `/signals` stamps every signal true now,
+    so without it each unanswered thread of the backfill would arrive at once.
+    `at` is when the message arrived, not when the wait crossed the line,
+    because the line moves as his history grows and the key must not.
     """
     mine = {m.sender for m in mails if m.sent}
     parent: dict[str, str] = {}
@@ -205,7 +208,7 @@ def awaiting_reply(mails: list[MailEvent], now: datetime) -> list[Signal]:
         if len(pool) < 3:
             pool, whose = [s for _, s in latencies], "anyone"
         wait = (now - m.ts).total_seconds()
-        if len(pool) < 3 or wait <= statistics.median(pool) + 2 * _spread(pool):
+        if len(pool) < 3 or wait <= statistics.median(pool) + 2 * _spread(pool) or wait > max(pool):
             continue
         usual = statistics.median(pool)
         who = m.name or m.sender

@@ -157,3 +157,7 @@ life. `make test` fails if an adapter has no policy, or if `dawarich` and
    (`[Gmail]/Sent Mail`), so the folder lists split on commas only.
    `signals.awaiting_reply` reads both kinds; a reply cites any message of the
    thread, so it joins by union-find, not by the newest message id.
+   A wait past the slowest answer he ever gave in the pool is dormant and
+   raises nothing: `/signals` stamps whatever is true on the first call, and
+   kiwi's first cursor is its own "now", so without that bound a year of
+   unanswered backfill mail arrives in one poll (a 365-day fixture pins it).
