@@ -76,6 +76,8 @@ def test_collect_runs_every_detector_over_fake_rows():
         if "oura" in sql:
             return [(date(2026, 12, d), 7.0 + d % 2 / 10, d) for d in range(1, 6)] + \
                    [(date(2026, 12, 6), 3.0, 99)]
+        if "source = 'mail'" in sql:
+            return []
         if "board_state" in sql:
             assert "signal_raised" not in sql, "board-done must not depend on what was already raised"
             return [("Ship the thing", NOW, 77)]
@@ -125,3 +127,149 @@ def test_at_is_when_chronicle_raised_it_so_a_late_signal_still_follows_the_curso
     assert got[1]["at"].startswith("2026-12-08T11")
     assert set(got[1]) == {"id", "kind", "at", "title", "detail", "url"} and "2026-09-30" in got[1]["detail"]
     assert S.raised(q, [], None) == []
+
+
+# --------------------------------------------------------------------------
+#  awaiting-reply: mail he has not answered for longer than he normally takes
+# --------------------------------------------------------------------------
+
+H = timedelta(hours=1)
+T0 = datetime(2026, 11, 1, 9, tzinfo=timezone.utc)
+ME = "me@example.org"
+
+
+def mail(n, ts, sent=False, sender="ann@example.org", refs=(), name="Ann"):
+    """Message `m<n>`; `refs` are the numbers of the messages it answers."""
+    return S.MailEvent(n, f"m{n}", [f"m{r}" for r in refs], ts, sent, ME if sent else sender, "" if sent else name)
+
+
+def answered(first, count, sender, latency, start=T0, step=timedelta(days=2)):
+    """`count` threads from `sender`, each answered after `latency`; ids from `first`."""
+    out = []
+    for i in range(count):
+        t = start + i * step
+        out += [mail(first + 2 * i, t, sender=sender), mail(first + 2 * i + 1, t + latency, True, refs=(first + 2 * i,))]
+    return out
+
+
+LATER = T0 + timedelta(days=30)
+
+
+def test_awaiting_reply_fires_when_the_wait_outlasts_his_usual_latency():
+    hist = answered(10, 4, "ann@example.org", 2 * H)
+    got = S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=3))], LATER)
+    assert [(s.kind, s.subject, s.evidence) for s in got] == [("awaiting-reply", "Ann", [1])]
+    assert got[0].title == "Ann is waiting for your reply"
+    assert got[0].value == 3 * 24 and got[0].baseline == 2
+
+
+def test_awaiting_reply_is_silent_inside_his_normal_wait():
+    hist = answered(10, 4, "ann@example.org", 2 * H)
+    assert S.awaiting_reply(hist + [mail(1, LATER - H)], LATER) == []
+
+
+def test_his_slow_replies_to_that_sender_set_the_bar_not_everyone_elses():
+    slow = answered(10, 3, "ann@example.org", timedelta(days=6))
+    fast = answered(30, 6, "bob@example.org", H, start=T0 + timedelta(days=1))
+    waiting = mail(1, LATER - timedelta(days=3))
+    assert S.awaiting_reply(slow + fast + [waiting], LATER) == []
+    # a sender he has never answered is measured against everyone: there it is overdue
+    stranger = mail(2, LATER - timedelta(days=3), sender="cy@example.org", name="Cy")
+    assert [s.subject for s in S.awaiting_reply(slow + fast + [stranger], LATER)] == ["Cy"]
+
+
+def test_a_sender_with_little_history_falls_back_to_all_senders():
+    hist = answered(10, 2, "ann@example.org", 2 * H) + answered(30, 3, "bob@example.org", 2 * H,
+                                                                 start=T0 + timedelta(days=1))
+    assert len(S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=3))], LATER)) == 1
+
+
+def test_an_in_thread_reply_clears_it_even_when_it_answers_a_later_message():
+    hist = answered(10, 4, "ann@example.org", 2 * H)
+    wrote = LATER - timedelta(days=3)
+    thread = [mail(1, wrote), mail(2, wrote + H, refs=(1,)),                    # she wrote twice
+              mail(3, wrote + 2 * H, sent=True, refs=(1,))]                      # his answer cites the first
+    assert S.awaiting_reply(hist + thread, LATER) == []
+    # a reply that only cites a message of the thread joins it too
+    thread = [mail(1, wrote), mail(2, wrote + H, sent=True, refs=(1,)),
+              mail(3, wrote + 5 * H, refs=(2,)), mail(4, wrote + 6 * H, sent=True, refs=(2,))]
+    assert S.awaiting_reply(hist + thread, LATER) == []
+
+
+def test_her_follow_up_after_his_reply_is_waiting_again_from_the_newest_message():
+    hist = answered(10, 4, "ann@example.org", 2 * H)
+    old = LATER - timedelta(days=9)
+    thread = [mail(1, old), mail(2, old + H, sent=True, refs=(1,)),
+              mail(3, LATER - timedelta(days=3), refs=(2,))]
+    got = S.awaiting_reply(hist + thread, LATER)
+    assert [s.evidence for s in got] == [[3]]
+
+
+def test_fewer_than_three_past_replies_derive_nothing():
+    for n in range(3):
+        hist = answered(10, n, "ann@example.org", 2 * H)
+        assert S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=30))], LATER) == []
+    assert S.awaiting_reply([], LATER) == []
+
+
+def test_mail_from_himself_is_not_a_person_waiting():
+    hist = answered(10, 4, "ann@example.org", 2 * H)
+    assert S.awaiting_reply(hist + [mail(1, LATER - timedelta(days=3), sender=ME)], LATER) == []
+
+
+def test_awaiting_reply_is_raised_once_per_thread_as_the_wait_grows():
+    hist = answered(10, 4, "ann@example.org", 2 * H)
+    waiting = [mail(1, LATER - timedelta(days=3)), mail(2, LATER - timedelta(days=3), sender="ann@example.org")]
+    first = S.awaiting_reply(hist + waiting, LATER)
+    again = S.awaiting_reply(hist + waiting + answered(50, 2, "bob@example.org", 5 * H), LATER + timedelta(days=2))
+    assert len({s.key for s in first}) == 2, "two threads from one sender on one day stay two signals"
+    assert {s.key for s in first} == {s.key for s in again}
+    q, clock = fake_store()
+    stamp = clock[0]
+    assert len(S.raised(q, first, None)) == 2
+    clock[0] += timedelta(days=2)
+    assert S.raised(q, again, stamp + timedelta(seconds=1)) == [], "the next poll raises nothing new"
+    assert {r["at"] for r in S.raised(q, again, None)} == {stamp.isoformat()}
+
+
+def _write(root, folder, name, headers, body="Hello there"):
+    d = root / "acct" / folder / "cur"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_text("".join(f"{k}: {v}\n" for k, v in headers.items()) + "\n" + body, encoding="utf-8")
+
+
+def _rows_like_the_event_table(events):
+    return [(i, e.source_id, e.ts, e.kind, e.actor, e.payload.get("from_name"), e.payload.get("refs"))
+            for i, e in enumerate(events, 1)]
+
+
+def test_collect_over_a_maildir_with_sent_mail_and_bulk(tmp_path):
+    """The whole path: adapter events -> rows -> collect. Bulk is dropped, replies are joined."""
+    from chronicle.adapters.mail import MailAdapter
+    d = lambda dt: dt.strftime("%a, %d %b %Y %H:%M:%S +0000")
+    epoch = lambda dt: int(dt.timestamp())
+    for n in range(4):
+        t = T0 + timedelta(days=2 * n)
+        _write(tmp_path, "INBOX", f"{epoch(t)}.{n}_1.host,U={n}:2,S",
+               {"From": "Ann <ann@example.org>", "To": ME, "Subject": f"q{n}", "Message-ID": f"<in{n}@x>", "Date": d(t)})
+        t2 = t + 2 * H
+        _write(tmp_path, "[Gmail]/Sent Mail", f"{epoch(t2)}.{n}_2.host,U={n}:2,S",
+               {"From": ME, "To": "Ann <ann@example.org>", "Subject": f"Re: q{n}", "Message-ID": f"<out{n}@x>",
+                "In-Reply-To": f"<in{n}@x>", "References": f"<in{n}@x>", "Date": d(t2)})
+    wrote = LATER - timedelta(days=3)
+    _write(tmp_path, "INBOX", f"{epoch(wrote)}.9_1.host,U=9:2,S",
+           {"From": "Ann <ann@example.org>", "To": ME, "Subject": "still there?", "Message-ID": "<open@x>", "Date": d(wrote)})
+    for i, extra in enumerate(({"List-Unsubscribe": "<mailto:u@x>"}, {"Precedence": "bulk"}, {"Auto-Submitted": "auto-generated"})):
+        t = LATER - timedelta(days=10 + i)
+        _write(tmp_path, "INBOX", f"{epoch(t)}.{20 + i}_1.host,U={20 + i}:2,S",
+               {"From": "Deals <deals@example.net>", "To": ME, "Subject": "offer", "Message-ID": f"<bulk{i}@x>",
+                "Date": d(t), **extra})
+    events = list(MailAdapter(tmp_path).fetch(since=datetime(2026, 1, 1, tzinfo=timezone.utc)))
+    assert {e.kind for e in events} == {"message", "sent"}
+    assert all(e.source_id and "deals" not in e.actor for e in events)
+
+    def q(sql, params=()):
+        return _rows_like_the_event_table(events) if "source = 'mail'" in sql else []
+    got = [s for s in S.collect(q, LATER) if s.kind == "awaiting-reply"]
+    assert [(s.subject, len(s.evidence)) for s in got] == [("Ann", 1)]
+    assert got[0].at == wrote

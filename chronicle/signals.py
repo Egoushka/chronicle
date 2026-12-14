@@ -2,9 +2,10 @@
 
 Each detector takes his history and returns a candidate or None. The yardstick
 is always his own distribution (median, spread), derived at run time, so a
-quiet month is judged against his quiet months. Four classes (spec LM-4):
+quiet month is judged against his quiet months. Classes (spec LM-4):
 contact gap per person, spend against his median month, sleep against his
-baseline, coding gap.
+baseline, coding gap, agent gap, board items done, and awaiting-reply: a human
+wrote and the wait has outlasted what is normal for him (his reply latencies).
 """
 
 from __future__ import annotations
@@ -16,24 +17,27 @@ from datetime import date, datetime, time, timedelta, timezone
 
 @dataclass
 class Signal:
-    kind: str            # contact-gap | spend | sleep | coding-gap | agent-gap | board-done
+    kind: str            # contact-gap | spend | sleep | coding-gap | agent-gap | board-done | awaiting-reply
     subject: str         # person, category, source
     at: datetime         # when it became true: the cursor orders on this
     detail: str
     value: float
     baseline: float
     evidence: list[int]  # event ids; erasure follows these
+    ref: str = ""        # tells apart two signals of one subject and day (two threads from one sender)
 
     @property
     def key(self) -> str:
-        return f"{self.kind}:{self.subject}:{self.at.date().isoformat()}"
+        base = f"{self.kind}:{self.subject}:{self.at.date().isoformat()}"
+        return f"{base}:{self.ref}" if self.ref else base
 
     @property
     def title(self) -> str:
         return {"contact-gap": f"Silent with {self.subject}", "spend": f"Big spend in {self.subject}",
                 "sleep": f"Short night on {self.subject}",
                 "coding-gap": f"No coding ({self.subject})",
-                "agent-gap": "No agent sessions", "board-done": f"Done: {self.subject}"}.get(self.kind, self.kind)
+                "agent-gap": "No agent sessions", "board-done": f"Done: {self.subject}",
+                "awaiting-reply": f"{self.subject} is waiting for your reply"}.get(self.kind, self.kind)
 
 
 def _midnight(d: date) -> datetime:
@@ -129,6 +133,87 @@ def agent_gap(active_days: list[date], now: datetime,
     return Signal("agent-gap", "sessions", _midnight(days[-1] + timedelta(int(max(gaps)) + 1)),
                   f"no agent session for {quiet} days; the longest earlier break was "
                   f"{int(max(gaps))}", float(quiet), statistics.median(gaps), evidence or [])
+
+
+@dataclass
+class MailEvent:
+    """One mail event reduced to what the reply detector needs (no text, no subject)."""
+    event_id: int
+    node: str            # the message's own id (`source_id`)
+    refs: list[str]      # ids of the messages it answers, same hash domain
+    ts: datetime
+    sent: bool           # he wrote it
+    sender: str          # inbound: who wrote; sent: his own address
+    name: str = ""
+
+
+def _ago(seconds: float) -> str:
+    h = seconds / 3600
+    return f"{h:.0f} h" if h < 48 else f"{h / 24:.0f} days"
+
+
+def awaiting_reply(mails: list[MailEvent], now: datetime) -> list[Signal]:
+    """Threads where a person wrote and he has not answered for longer than he normally takes.
+
+    Threads join on message ids (In-Reply-To/References), so a reply that
+    quotes an earlier message of the thread still counts. His yardstick is his
+    own past reply latencies (an inbound message to his next message in its
+    thread): that sender's if he has at least 3 of them, else everyone's;
+    fewer than 3 anywhere says nothing. Beyond median + 2 spread, same as
+    `_outlier`, but not also beyond his slowest ever: that would only fire once
+    nobody expects an answer. `at` is when the message arrived, not when the
+    wait crossed the line, because the line moves as his history grows and the
+    key must not.
+    """
+    mine = {m.sender for m in mails if m.sent}
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for m in mails:
+        for r in m.refs:
+            parent[find(r)] = find(m.node)
+        find(m.node)
+    threads: dict[str, list[MailEvent]] = {}
+    for m in mails:
+        if m.sent or m.sender not in mine:       # mail he sent himself is not a person waiting
+            threads.setdefault(find(m.node), []).append(m)
+
+    latencies: list[tuple[str, float]] = []
+    waiting: list[MailEvent] = []
+    for thread in threads.values():
+        pending: MailEvent | None = None
+        for m in sorted(thread, key=lambda m: (m.ts, m.sent)):
+            if m.sent:
+                if pending is not None:
+                    latencies.append((pending.sender, (m.ts - pending.ts).total_seconds()))
+                pending = None
+            else:
+                pending = m
+        if pending is not None:
+            waiting.append(pending)
+
+    out = []
+    for m in waiting:
+        pool = [s for who, s in latencies if who == m.sender]
+        whose = "them"
+        if len(pool) < 3:
+            pool, whose = [s for _, s in latencies], "anyone"
+        wait = (now - m.ts).total_seconds()
+        if len(pool) < 3 or wait <= statistics.median(pool) + 2 * _spread(pool):
+            continue
+        usual = statistics.median(pool)
+        who = m.name or m.sender
+        out.append(Signal("awaiting-reply", who, m.ts,
+                          f"{who} wrote {_ago(wait)} ago and has had no reply from you; "
+                          f"you usually answer {whose} within {_ago(usual)}",
+                          wait / 3600, usual / 3600, [m.event_id], ref=m.node))
+    return out
 
 
 def after_cursor(signals: list[Signal], cursor: datetime | None) -> list[Signal]:
@@ -233,4 +318,12 @@ def collect(q, now: datetime) -> list[Signal]:
             ORDER BY ts"""):
         out.append(Signal("board-done", title or "board item", ts, "a board item reached done",
                           1.0, 0.0, [eid]))
+
+    # awaiting reply: his inbox and his sent folder as one stream; the detector joins the threads.
+    out.extend(awaiting_reply([
+        MailEvent(eid, sid, list(refs or []), ts, kind == "sent", actor or "", name or "")
+        for eid, sid, ts, kind, actor, name, refs in q("""
+            SELECT event_id, source_id, ts, kind, actor, payload->>'from_name', payload->'refs'
+            FROM event WHERE source = 'mail' AND kind IN ('message', 'sent')
+            ORDER BY ts""")], now))
     return [s for s in out if s]

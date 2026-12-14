@@ -150,9 +150,11 @@ def build(source: str):
         root = _env("MAIL_MAILDIR")
         if not root:
             return None
-        folders = tuple((_env("MAIL_FOLDERS") or "INBOX").replace(",", " ").split())
+        from .adapters.mail import SENT_FOLDERS, parse_folders
+        folders = parse_folders(_env("MAIL_FOLDERS"), ("INBOX",))
+        sent = parse_folders(_env("MAIL_SENT_FOLDERS"), SENT_FOLDERS)
         skip = tuple((_env("MAIL_EXCLUDE_SENDERS") or "").replace(",", " ").split())
-        return cls(root, folders=folders, exclude_senders=skip)
+        return cls(root, folders=folders, exclude_senders=skip, sent_folders=sent)
     if source == "owntracks":
         root = _env("OWNTRACKS_STORE")
         return cls(root) if root else None
