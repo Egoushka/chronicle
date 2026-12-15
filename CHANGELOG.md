@@ -8,6 +8,10 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Added
+
+- The maildir reader logs which wanted folders are not in the mirror and which folders are present (names only), so a missing Sent folder no longer looks like an empty one.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added
