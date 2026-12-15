@@ -83,6 +83,21 @@ def node_id(account: str, message_id: str) -> str:
 #  Base
 # ---------------------------------------------------------------------------
 
+
+def _maildir_folders(account: Path) -> list[str]:
+    """Every folder under an account that holds a Maildir (has `cur`), as the relative path."""
+    return sorted(str(p.parent.relative_to(account)) for p in account.rglob("cur") if p.is_dir())
+
+
+def _report_folders(account: Path, folders, sent_folders) -> None:
+    """Say which wanted folders exist. A wanted folder that is absent is skipped silently otherwise,
+    which looks the same as an empty one; names only, never message content."""
+    have = set(_maildir_folders(account))
+    missing = [f for f in (*folders, *sent_folders) if f not in have]
+    if missing:
+        log.info("maildir %s: wanted folders not found: %s; folders present: %s",
+                 account.name, ", ".join(missing), ", ".join(sorted(have)) or "none")
+
 class Reader:
     name = ""
     #: reader-specific keys a definition may use (the generic ones are in declared.py)
@@ -285,6 +300,7 @@ class MaildirReader(_MailReader):
         folders, sent_folders, exclude = self.folders(), self.sent_folders(), self.exclude()
         cands = []
         for account in sorted(p for p in root.iterdir() if p.is_dir()):
+            _report_folders(account, folders, sent_folders)
             for folder in (*folders, *sent_folders):
                 for sub in ("cur", "new"):
                     d = account / folder / sub

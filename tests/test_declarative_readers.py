@@ -307,3 +307,23 @@ def test_prepare_query_rewrites_params_outside_strings_and_comments():
 def test_prepare_query_refuses_anything_but_one_read(bad):
     with pytest.raises(DefError):
         readers.prepare_query(bad, "postgres", "f.toml")
+
+
+def test_maildir_says_which_wanted_folders_are_not_mirrored(tmp_path, caplog):
+    acct = tmp_path / "gmail-1"
+    for folder in ("INBOX", "Drafts"):
+        (acct / folder / "cur").mkdir(parents=True)
+    with caplog.at_level("INFO", logger=readers.log.name):
+        readers._report_folders(acct, ("INBOX",), ("[Gmail]/Sent Mail", "Sent"))
+    line = next(r.getMessage() for r in caplog.records if "not found" in r.getMessage())
+    assert "[Gmail]/Sent Mail, Sent" in line and "INBOX" not in line.split("folders present")[0]
+    assert "Drafts, INBOX" in line
+
+
+def test_maildir_is_quiet_when_every_wanted_folder_exists(tmp_path, caplog):
+    acct = tmp_path / "gmail-1"
+    (acct / "INBOX" / "cur").mkdir(parents=True)
+    (acct / "Sent" / "cur").mkdir(parents=True)
+    with caplog.at_level("INFO", logger=readers.log.name):
+        readers._report_folders(acct, ("INBOX",), ("Sent",))
+    assert not [r for r in caplog.records if "not found" in r.getMessage()]
