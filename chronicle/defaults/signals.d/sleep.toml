@@ -1,0 +1,12 @@
+# The newest night against all earlier ones. The hours come out of the event text
+# ("Sleep ... 7h05"): group 1 is the hours, group 2 the minutes.
+name = "sleep"
+rule = "outlier"
+source = "oura"
+kind = ["sleep"]
+period = "day"
+day_from = "payload.day"
+direction = "low"
+extract = { pattern = '^Sleep\D*(\d+)h(\d\d)', value = "{1} + {2} / 60.0" }
+title = "Short night on {subject}"
+detail = "slept {value:fixed=1} h on {subject}; his median night is {baseline:fixed=1} h"

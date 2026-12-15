@@ -1,0 +1,12 @@
+# Silent with someone for longer than any earlier gap with them. One-to-one chats only:
+# a group's silence is not a person's.
+name = "contact-gap"
+rule = "gap"
+source = "telegram"
+kind = ["message"]
+where = ["payload.chat_type = 'user'"]
+group = "thread_key"
+label = "payload.chat_title"
+evidence = true
+title = "Silent with {subject}"
+detail = "no contact with {subject} for {quiet} days; the longest gap before was {longest}"

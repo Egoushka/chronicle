@@ -1,0 +1,9 @@
+# No agent session for longer than any earlier break.
+name = "agent-gap"
+rule = "gap"
+source = "sessions"
+kind = ["turn_summary"]
+subject = "sessions"
+evidence = true
+title = "No agent sessions"
+detail = "no agent session for {quiet} days; the longest earlier break was {longest}"

@@ -1,0 +1,15 @@
+# A Maildir tree (mbsync, offlineimap, isync): <root>/<account>/<folder>/{cur,new}.
+# The shipped `mail` definition already covers MAIL_MAILDIR; copy this for a second tree.
+# Bulk mail (List-Unsubscribe, Precedence: bulk|list|junk, Auto-Submitted) is dropped by the
+# reader's default filter; to read it anyway write `[filter]` with `exclude = []`.
+name = "mail-work"
+reader = "maildir"
+density = "discrete"
+tier = 3
+bank = "personal"
+show_sample = false              # other people's mail: a preflight check must not echo it
+why = "Mail from the work mailbox: sender, subject and a two-line snippet."
+path_env = "WORK_MAILDIR"        # the NAME of the variable; the path itself stays in .env
+folders = ["INBOX"]
+sent_folders = ["Sent"]
+exclude_senders = ["noreply@"]

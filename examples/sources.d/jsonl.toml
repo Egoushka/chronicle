@@ -1,0 +1,19 @@
+# A file or a directory of newline-delimited JSON (an app's own log, a script's output).
+# Lines that are not a JSON object are skipped. `glob` defaults to *.jsonl.
+name = "applog"
+reader = "jsonl"
+density = "discrete"
+tier = 4
+why = "The app's own event log: one event per line."
+path_env = "APPLOG_DIR"
+glob = "*.jsonl"
+
+[map]
+ts = "{at}"
+source_id = "{id}"
+kind = "{level}"
+thread_key = "applog"
+text = "{msg}"
+
+[redact]
+patterns = ['\b\d{16}\b']        # anything shaped like a card number is scrubbed before storage

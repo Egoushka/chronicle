@@ -186,19 +186,35 @@ class SqlAdapter(Adapter):
 
     dialect: str = "postgres"          # postgres | mariadb | sqlite
     itersize: int = 5_000
+    #: a declared source runs a query somebody else wrote: the session is read-only so
+    #: that query cannot write even with a writer's credentials (fact 53)
+    read_only: bool = False
 
     def __init__(self, dsn: str, **kw: Any):
         self.dsn = dsn
         self.opts = kw
 
+    #: column names of the last statement, set when its first row arrives (a named
+    #: Postgres cursor has no description before that). Declared sources map by name.
+    columns: list[str] | None = None
+
+    def _named(self, cur) -> Iterator[tuple]:
+        for i, row in enumerate(cur):
+            if i == 0 and cur.description:
+                self.columns = [d[0] for d in cur.description]
+            yield row
+
     def _stream(self, sql: str, params: dict) -> Iterator[tuple]:
+        self.columns = None
         if self.dialect == "postgres":
             import psycopg
             with psycopg.connect(self.dsn) as conn:
+                if self.read_only:
+                    conn.read_only = True
                 with conn.cursor(name=f"{self.source}_stream") as cur:
                     cur.itersize = self.itersize
                     cur.execute(sql, params)
-                    yield from cur
+                    yield from self._named(cur)
 
         elif self.dialect == "mariadb":
             import pymysql
@@ -206,19 +222,27 @@ class SqlAdapter(Adapter):
             conn = pymysql.connect(**_parse_mysql_dsn(self.dsn), cursorclass=SSCursor)
             try:
                 with conn.cursor() as cur:
+                    if self.read_only:
+                        cur.execute("SET SESSION TRANSACTION READ ONLY")
                     cur.execute(sql, params)
-                    yield from cur
+                    yield from self._named(cur)
             finally:
                 conn.close()
 
         elif self.dialect == "sqlite":
             import sqlite3
-            # read-only URI so a bug here can never corrupt wakapi's data
-            conn = sqlite3.connect(f"file:{self.dsn}?mode=ro", uri=True)
+            from urllib.parse import quote
+            # read-only URI so a bug here can never corrupt wakapi's data; the path is
+            # quoted so a '?' or '#' in a declared file name cannot end the URI early
+            conn = sqlite3.connect(f"file:{quote(str(self.dsn), safe='/:')}?mode=ro", uri=True)
             try:
                 conn.row_factory = None
                 cur = conn.execute(_to_qmark(sql), _ordered_params(sql, params))
+                first = True
                 while batch := cur.fetchmany(self.itersize):
+                    if first:
+                        self.columns = [d[0] for d in cur.description]
+                        first = False
                     yield from batch
             finally:
                 conn.close()

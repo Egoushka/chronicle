@@ -1,0 +1,12 @@
+# Someone wrote and the wait has outlasted what is normal for you: your own past reply
+# latencies, that sender's when there are enough, else everyone's. No threshold is written.
+# The same rule works for any chat source whose events say which are yours.
+name = "chat-awaiting"
+rule = "awaiting"
+source = "telegram"
+kind = ["message"]
+mine = "payload.out = true"
+thread = "thread_key"
+who = "payload.chat_title"
+title = "{subject} is waiting for your reply"
+detail = "{who} wrote {ago} ago; you usually answer {whose} within {usual}"

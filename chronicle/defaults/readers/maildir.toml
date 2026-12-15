@@ -1,0 +1,40 @@
+# What a `maildir` or `mbox` definition means when it says nothing about [filter] or [map].
+# A key a definition writes replaces the same key here; `exclude = []` keeps all bulk mail.
+# Fields: h.<header> (lowercase, - as _), account, folder, sent, subject, from_name,
+# from_addr, to, who, snippet, refs, id, date, arrived.
+
+[filter]
+# a mailbox is mostly machines (fact 54)
+exclude = [
+  "h.list_unsubscribe exists",
+  "h.precedence in ['bulk', 'list', 'junk']",
+  "h.auto_submitted != 'no'",
+]
+
+[map]
+ts = "{date}"
+watermark = "{arrived}"
+source_id = "{id}"
+actor = "{from_addr}"
+kind = "message"
+thread_key = "mail:{account}:{folder}"
+text = "From {from_name|from_addr}: {subject}[[ - {snippet}]]"
+
+[map.payload]
+folder = "{folder}"
+subject = "{subject}"
+from = "{from_addr}"
+from_name = "{from_name}"
+refs = "{refs}"
+
+[[map.case]]
+when = "sent = true"
+kind = "sent"
+text = "To {who}: {subject}[[ - {snippet}]]"
+
+[map.case.payload]
+folder = "{folder}"
+subject = "{subject}"
+from = "{from_addr}"
+to = "{to}"
+refs = "{refs}"

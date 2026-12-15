@@ -1,0 +1,7 @@
+# No coding for longer than any earlier break.
+name = "coding-gap"
+rule = "gap"
+source = "wakapi"
+kind = ["coding_session"]
+title = "No coding ({subject})"
+detail = "no coding for {quiet} days; the longest earlier break was {longest}"

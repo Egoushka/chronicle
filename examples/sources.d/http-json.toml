@@ -1,0 +1,23 @@
+# A JSON HTTP API. The token is read from the environment variable named in `token_env`.
+# `{since}` and `{until}` are ISO times; `{since_epoch}`, `{until_epoch}` and `{page}` also work.
+name = "tracker"
+reader = "http-json"
+density = "discrete"
+tier = 4
+why = "Issues from the tracker: one event per issue update."
+url_env = "TRACKER_URL"          # or `url = "https://..."` when the address is not private
+token_env = "TRACKER_TOKEN"
+token_header = "Authorization"
+token_prefix = "Bearer "
+items = "data.issues"            # dotted path to the list inside the response
+page = "page"                    # query parameter that counts pages; or `next = "links.next"`
+
+[params]
+updated_since = "{since}"
+
+[map]
+ts = "{updated_at}"
+source_id = "tracker:{id}"
+kind = "issue"
+thread_key = "tracker:{project}"
+text = "{title}"
