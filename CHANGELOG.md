@@ -8,6 +8,8 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Added
 
 - Sources and signals are files. `sources.d/*.toml` declares a source with one of the readers `maildir`, `mbox`, `sqlite`, `postgres`, `mysql`, `jsonl` or `http-json`, a `[map]` to the event fields, `[filter]`, `[redact]` and, for telemetry, `rollup = { gap = "derived" }`; `signals.d/*.toml` declares a signal with the generic rules `gap`, `outlier`, `awaiting` or `latest`, with no number in it. A Python file in `CHRONICLE_PLUGINS_DIR` can still `@register` a source. `python -m chronicle.doctor` validates every file and exits non-zero naming the file and the field (unknown field, literal secret, numeric threshold, unset env var, unreadable path); `python -m chronicle.doctor --discover --root DIR` writes starter files for the Maildirs and SQLite databases it finds and never overwrites. See `docs/sources.md` and `examples/`.
