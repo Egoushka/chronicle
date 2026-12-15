@@ -1,0 +1,24 @@
+# MySQL or MariaDB, read-only. Same shape as postgres; only `reader` differs.
+name = "ledger"
+reader = "mysql"
+density = "discrete"
+tier = 3
+bank = "personal"
+why = "Ledger entries: one event per transaction, dated by when it happened."
+dsn_env = "LEDGER_DB_URL"
+query = '''
+SELECT id, booked_at, description, amount
+FROM entries
+WHERE booked_at > :since AND booked_at <= :until
+ORDER BY booked_at, id
+'''
+
+[map]
+ts = "{booked_at}"
+source_id = "{id}"
+kind = "entry"
+thread_key = "ledger"
+text = "{description}"
+
+[map.payload]
+amount = "{amount}"

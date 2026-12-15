@@ -1,0 +1,12 @@
+# A person wrote and the wait has outlasted what is normal for him: his own past reply
+# latencies, that sender's if he has enough of them, else everyone's. His inbox and his
+# sent folder are one stream; message ids (In-Reply-To / References) join the threads.
+name = "awaiting-reply"
+rule = "awaiting"
+source = "mail"
+kind = ["message", "sent"]
+mine = "kind = 'sent'"
+refs = "payload.refs"
+who = "payload.from_name"
+title = "{subject} is waiting for your reply"
+detail = "{who} wrote {ago} ago and has had no reply from you; you usually answer {whose} within {usual}"

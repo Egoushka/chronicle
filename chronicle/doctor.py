@@ -58,12 +58,19 @@ class Check:
     detail: str
     sample: dict[str, Any] | None = None
     hint: str | None = None
+    #: where the source comes from when it is not built in: "definition" (a sources.d file)
+    #: or "plugin"
+    origin: str = ""
 
 
 @dataclass
 class Report:
     checks: list[Check] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
+    #: a definition file or plugin that does not validate: "<file>: <field>: <message>".
+    #: Always checked, whatever the tier, because a bad file is a bug in what the user wrote
+    #: and not a source that happens to be off.
+    definition_errors: list[str] = field(default_factory=list)
 
     @property
     def failed(self) -> list[Check]:
@@ -71,7 +78,7 @@ class Report:
 
     @property
     def exit_code(self) -> int:
-        return 1 if (self.failed or self.conflicts) else 0
+        return 1 if (self.failed or self.conflicts or self.definition_errors) else 0
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +100,11 @@ def build(source: str):
     subset of sources. It is only a failure if a source is configured and
     then does not work.
     """
+    from . import declared
+    if declared.is_declared(source):
+        # a definition file or a plugin: its connection values come from the environment
+        # variables the file names, so there is nothing to look up here
+        return declared.build(source)
     cls = ADAPTERS.get(source)
     if cls is None:
         return None
@@ -146,15 +158,6 @@ def build(source: str):
     if source == "oura":
         dsn = _env("OURA_DB_URL")
         return cls(dsn) if dsn else None
-    if source == "mail":
-        root = _env("MAIL_MAILDIR")
-        if not root:
-            return None
-        from .adapters.mail import SENT_FOLDERS, parse_folders
-        folders = parse_folders(_env("MAIL_FOLDERS"), ("INBOX",))
-        sent = parse_folders(_env("MAIL_SENT_FOLDERS"), SENT_FOLDERS)
-        skip = tuple((_env("MAIL_EXCLUDE_SENDERS") or "").replace(",", " ").split())
-        return cls(root, folders=folders, exclude_senders=skip, sent_folders=sent)
     if source == "owntracks":
         root = _env("OWNTRACKS_STORE")
         return cls(root) if root else None
@@ -203,6 +206,18 @@ def build(source: str):
 # ---------------------------------------------------------------------------
 
 def check_source(source: str) -> Check:
+    from . import declared
+    chk = _check_source(source)
+    reg = declared.ensure_loaded()
+    if source in reg.plugins:
+        chk.origin = "plugin"
+    elif source in reg.sources and not reg.sources[source].shipped:
+        chk.origin = "definition"
+    return chk
+
+
+def _check_source(source: str) -> Check:
+    from . import declared
     policy = BY_SOURCE[source]
     cls = ADAPTERS.get(source)
 
@@ -215,6 +230,11 @@ def check_source(source: str) -> Check:
         return Check(source, FAIL, f"could not construct: {type(exc).__name__}: {exc}",
                      hint="check the DSN format in .env")
 
+    if ad is None and declared.is_declared(source):
+        reg = declared.ensure_loaded()
+        unset = reg.sources[source].impl.unset_env() if source in reg.sources else []
+        return Check(source, SKIP, "not configured",
+                     hint="set " + ", ".join(v for _, v in unset) if unset else None)
     if ad is None:
         kind = "api" if not hasattr(cls, "dialect") else "db"
         return Check(source, SKIP,
@@ -386,8 +406,19 @@ def _diagnose(source: str, exc: Exception) -> str:
     return f"{name} — no known diagnosis"
 
 
+def definition_errors() -> list[str]:
+    """Every source definition, plugin and signal definition that does not validate, each
+    as `<file>: <field>: <message>` so a user can go straight to the line."""
+    from . import declared, signal_defs
+    errs = [*declared.problems(), *signal_defs.load().errors]
+    return [str(e) for e in errs]
+
+
 def run(max_tier: Tier = Tier.CORE) -> Report:
+    from . import declared
+    declared.load()                     # a fresh read: doctor is the place a new file is first seen
     rep = Report()
+    rep.definition_errors = definition_errors()
     policies = enabled(max_tier)
     for p in policies:
         rep.checks.append(check_source(p.source))
@@ -400,8 +431,11 @@ def run(max_tier: Tier = Tier.CORE) -> Report:
 def _print(rep: Report) -> None:
     icons = {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "·"}
     width = max((len(c.source) for c in rep.checks), default=10)
+    for msg in rep.definition_errors:
+        print(f"  ✗ DEFINITION  {msg}")
     for c in rep.checks:
-        print(f"  {icons[c.status]} {c.source:<{width}}  {c.detail}")
+        label = f"[{c.origin}] " if c.origin else ""
+        print(f"  {icons[c.status]} {c.source:<{width}}  {label}{c.detail}")
         if c.sample and c.status in (OK, WARN):
             print(f"      e.g. [{c.sample['ts'][:16]}] {c.sample['text']!r}")
         if c.hint:
@@ -424,19 +458,48 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tier", type=int, default=1, choices=[1, 2, 3, 4],
                     help="check sources up to this tier (default: 1, core)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--discover", action="store_true",
+                    help="write a starter definition into CHRONICLE_SOURCES_DIR for every Maildir "
+                         "and SQLite database found under --root (never overwrites), then validate")
+    ap.add_argument("--root", default=None, help="directory tree --discover walks (default: "
+                    "CHRONICLE_DISCOVER_ROOT, else the current directory)")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
+    if args.discover:
+        return _discover(Path(args.root or os.environ.get("CHRONICLE_DISCOVER_ROOT") or "."))
     rep = run(Tier(args.tier))
 
     if args.json:
         print(json.dumps({"checks": [asdict(c) for c in rep.checks],
-                          "conflicts": rep.conflicts}, indent=2, default=str))
+                          "conflicts": rep.conflicts,
+                          "definition_errors": rep.definition_errors}, indent=2, default=str))
     else:
         print(f"\nchronicle doctor — tier {args.tier}\n")
         _print(rep)
     return rep.exit_code
+
+
+def _discover(root: Path) -> int:
+    from . import declared, defs
+    from .discover import discover
+    into = defs.sources_dir()
+    written, notes = discover(root, into)
+    print(f"\nchronicle doctor --discover  {root}  ->  {into}\n")
+    for f in written:
+        print(f"  + {f.name}")
+    for n in notes:
+        print(f"  · {n}")
+    if not written and not notes:
+        print("  nothing recognised (looked for Maildir trees and SQLite databases)")
+    declared.load()
+    bad = definition_errors()
+    for msg in bad:
+        print(f"  ✗ DEFINITION  {msg}")
+    if written:
+        print("\n  Edit the `why` and `tier` lines, then run `python -m chronicle.doctor --tier 4`.")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

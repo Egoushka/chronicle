@@ -1,0 +1,8 @@
+# Silence longer than any earlier silence in the same source.
+name = "reading-gap"
+rule = "gap"
+source = "karakeep"
+kind = ["bookmark"]
+subject = "reading"
+title = "Nothing saved lately"
+detail = "no bookmark for {quiet} days; the longest earlier break was {longest}"

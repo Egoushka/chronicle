@@ -82,9 +82,19 @@ Each cost a debugging cycle. Regression tests exist for all of them; if a test
 named after one starts failing, the fix is being undone.
 
 Path-scoped rules in `.claude/rules/` hold the facts, loaded when matching files are touched:
-`adapters` (facts 1-5, 10-19, 39-41, 43, 52; source policy), `segmentation` (6-9, 44, 48),
+`adapters` (facts 1-5, 10-19, 39-41, 43, 52-55; source policy), `segmentation` (6-9, 44, 48),
 `retrieval` (20, 24-26, 34, 35, 45-47, 49), `mcp` (21-23), `erasure-privacy` (27-33, 36, 50, 51),
 `worker` (37, 38, 42). `status-eval` holds Status and the eval history; `memory-promotion` the Hindsight section.
+
+## Adding a source or a signal is a file
+
+`sources.d/*.toml` and `signals.d/*.toml` (shipped in `chronicle/defaults/`, the user's in
+`CHRONICLE_SOURCES_DIR` / `CHRONICLE_SIGNALS_DIR`) declare sources and signals; `declared.py` builds
+adapters from them, `readers.py` holds the readers, `signal_defs.py` + `signals.py` the rules,
+`defs.py` the schema/filter/template language. Do not add a hand-written adapter or a hard-coded
+signal for something a definition can say: write the file (`docs/sources.md`, `examples/`). Secrets
+are env var NAMES in a file, never values; a signal file holds no number. `tests/test_declarative_golden.py`
+pins the shipped output (regenerate `tests/golden/pre_change.json` only on purpose).
 
 ## Design rules that are not negotiable
 

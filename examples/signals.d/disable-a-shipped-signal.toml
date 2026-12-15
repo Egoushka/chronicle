@@ -1,0 +1,3 @@
+# A file with the name of a shipped signal and `enabled = false` switches it off.
+name = "spend"
+enabled = false

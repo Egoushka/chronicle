@@ -1,0 +1,10 @@
+# A directory of .mbox files (a mail export). The folder is the file name without .mbox.
+name = "mail-export"
+reader = "mbox"
+density = "discrete"
+tier = 4
+show_sample = false
+why = "An exported mailbox: sender, subject and a two-line snippet."
+path_env = "MAIL_EXPORT_DIR"
+folders = ["INBOX"]
+sent_folders = []

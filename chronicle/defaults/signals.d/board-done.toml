@@ -1,0 +1,12 @@
+# Board items that reached done on the newest day that has any. Stateless on purpose:
+# `/signals` stamps the first sight, and a query that dropped an item once stamped
+# would make it vanish on the next call.
+name = "board-done"
+rule = "latest"
+source = "sessions"
+kind = ["board_state"]
+where = ["payload.state = 'done'"]
+subject_from = "payload.title"
+subject = "board item"
+title = "Done: {subject}"
+detail = "a board item reached done"

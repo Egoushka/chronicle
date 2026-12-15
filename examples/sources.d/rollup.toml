@@ -1,0 +1,18 @@
+# Telemetry is meaningful only in aggregate: heartbeats become one event per run of work.
+# The gap that ends a run is derived from the data's own rhythm; no number is written here.
+# `watermark` is the span END, so a re-run never re-reads and duplicates a span.
+name = "editor-sessions"
+reader = "jsonl"
+density = "telemetry"
+tier = 2
+why = "Editor heartbeats rolled up into work sessions per project."
+path_env = "HEARTBEATS_DIR"
+rollup = { gap = "derived", by = "{project}", at = "time" }
+
+[map]
+ts = "{start}"
+watermark = "{end}"
+source_id = "editor:{group}:{start}"
+kind = "coding_session"
+thread_key = "editor:{group}"
+text = "{group}: {minutes} min"

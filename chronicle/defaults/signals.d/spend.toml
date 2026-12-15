@@ -1,0 +1,12 @@
+# The newest month's withdrawals against every earlier month.
+name = "spend"
+rule = "outlier"
+source = "firefly"
+kind = ["transaction"]
+where = ["payload.type = 'Withdrawal'"]
+period = "month"
+field = "payload.amount"
+aggregate = "sum"
+direction = "high"
+title = "Big spend in {subject}"
+detail = "spent {value:fixed=0} in {subject}; his median month is {baseline:fixed=0}"

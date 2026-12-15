@@ -1,0 +1,23 @@
+# Any SQLite file, read-only. `ts_storage` says how the time column is stored, because
+# SQLite has no time type and a string compare needs the same format on both sides.
+name = "notes"
+reader = "sqlite"
+density = "narrative"
+tier = 3
+bank = "personal"
+why = "Notes from the notes app: one event per note, dated by when it was last edited."
+path_env = "NOTES_DB"
+ts_storage = "epoch_ms"          # timestamp | iso | space | epoch | epoch_ms
+query = '''
+SELECT id, updated_at, title, body
+FROM notes
+WHERE updated_at > :since AND updated_at <= :until
+ORDER BY updated_at, id
+'''
+
+[map]
+ts = "{updated_at}"
+source_id = "{id}"
+kind = "note"
+thread_key = "notes"
+text = "{title}[[: {body}]]"

@@ -9,6 +9,8 @@ Chronicle has 19 adapters, one per source, each registered with a policy in [sou
 
 ## How a source is wired
 
+A source of your own is a file, not code: see [Wire your own source or signal](../sources.md).
+
 A source takes three things, and then a check:
 
 1. **Variables in `.env`.** `doctor` and the worker build each adapter from the environment in [`doctor.build`](../../chronicle/doctor.py). A source whose variables are missing or incomplete is skipped, never failed.

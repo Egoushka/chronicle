@@ -8,6 +8,16 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Added
+
+- Sources and signals are files. `sources.d/*.toml` declares a source with one of the readers `maildir`, `mbox`, `sqlite`, `postgres`, `mysql`, `jsonl` or `http-json`, a `[map]` to the event fields, `[filter]`, `[redact]` and, for telemetry, `rollup = { gap = "derived" }`; `signals.d/*.toml` declares a signal with the generic rules `gap`, `outlier`, `awaiting` or `latest`, with no number in it. A Python file in `CHRONICLE_PLUGINS_DIR` can still `@register` a source. `python -m chronicle.doctor` validates every file and exits non-zero naming the file and the field (unknown field, literal secret, numeric threshold, unset env var, unreadable path); `python -m chronicle.doctor --discover --root DIR` writes starter files for the Maildirs and SQLite databases it finds and never overwrites. See `docs/sources.md` and `examples/`.
+
+### Changed
+
+- `mail` is now the shipped definition `chronicle/defaults/sources.d/mail.toml` read by the `maildir` reader, and the seven `/signals` signals are shipped definitions in `chronicle/defaults/signals.d/`. Their output is byte-identical (a golden test pins every adapter's events and `/signals`); `MailAdapter(...)` keeps its constructor. A file of yours with the same `name` replaces a shipped one, and `enabled = false` switches it off.
+
+**Upgrade:** nothing to migrate and no setting is required; `MAIL_MAILDIR`, `MAIL_FOLDERS`, `MAIL_SENT_FOLDERS` and `MAIL_EXCLUDE_SENDERS` still work (the shipped definition names them as `*_env`). To add a source, set `CHRONICLE_SOURCES_DIR` (default `/etc/chronicle/sources.d`) and mount the directory into the container; the signals and plugins directories work the same way. No new dependency (Python 3.11+ `tomllib`).
+
 ## [0.9.7] - 2026-12-14
 
 ### Added

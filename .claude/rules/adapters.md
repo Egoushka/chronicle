@@ -161,3 +161,14 @@ life. `make test` fails if an adapter has no policy, or if `dawarich` and
    raises nothing: `/signals` stamps whatever is true on the first call, and
    kiwi's first cursor is its own "now", so without that bound a year of
    unanswered backfill mail arrives in one poll (a 365-day fixture pins it).
+55. **Declarative sources: four traps.** (a) `readers` imports `adapters.base`, which runs
+   `adapters/__init__`, which imports `adapters/mail`: so `mail.py` imports `readers`/`declared`
+   inside functions and re-exports `BACKFILL`, `SENT_FOLDERS`, `node_id` through a module
+   `__getattr__`; a top-level import brings the cycle back. (b) `defs.render` is one pass over the
+   template: a record field whose text contains `{other}` must not be expanded (it once printed a
+   field the template never named). (c) Declared SQL runs in a read-only session (fact 53 for
+   every SQL reader, not only oura) and a query must be one `SELECT`; `:since`/`:until` become
+   driver placeholders outside strings and comments only (fact 40). (d) A rollup over a reader
+   that does not prefilter by `since` must filter spans by their END after rolling up (fact 5),
+   or every run re-emits every span. `thread_key` templates are exempt from the literal-secret
+   regex because a key such as `mail:acct:INBOX` looks like one.

@@ -10,14 +10,20 @@ wrote and the wait has outlasted what is normal for him (his reply latencies).
 
 from __future__ import annotations
 
+import logging
+from itertools import pairwise
+import re
 import statistics
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
+
+from . import defs, signal_defs
 
 
 @dataclass
 class Signal:
-    kind: str            # contact-gap | spend | sleep | coding-gap | agent-gap | board-done | awaiting-reply
+    kind: str            # a signal definition's name: contact-gap, spend, sleep, coding-gap, agent-gap, board-done, awaiting-reply, or his own
     subject: str         # person, category, source
     at: datetime         # when it became true: the cursor orders on this
     detail: str
@@ -25,6 +31,7 @@ class Signal:
     baseline: float
     evidence: list[int]  # event ids; erasure follows these
     ref: str = ""        # tells apart two signals of one subject and day (two threads from one sender)
+    label: str = ""      # the title a definition's template produced; empty for the built-in wording
 
     @property
     def key(self) -> str:
@@ -33,6 +40,8 @@ class Signal:
 
     @property
     def title(self) -> str:
+        if self.label:
+            return self.label
         return {"contact-gap": f"Silent with {self.subject}", "spend": f"Big spend in {self.subject}",
                 "sleep": f"Short night on {self.subject}",
                 "coding-gap": f"No coding ({self.subject})",
@@ -41,7 +50,7 @@ class Signal:
 
 
 def _midnight(d: date) -> datetime:
-    return datetime.combine(d, time.min, tzinfo=timezone.utc)
+    return datetime.combine(d, time.min, tzinfo=UTC)
 
 
 def _spread(xs: list[float]) -> float:
@@ -152,7 +161,8 @@ def _ago(seconds: float) -> str:
     return f"{h:.0f} h" if h < 48 else f"{h / 24:.0f} days"
 
 
-def awaiting_reply(mails: list[MailEvent], now: datetime) -> list[Signal]:
+def awaiting_reply(mails: list[MailEvent], now: datetime, kind: str = "awaiting-reply",
+                   wording: Callable[[dict], tuple[str, str]] | None = None) -> list[Signal]:
     """Threads where a person wrote and he has not answered for longer than he normally takes.
 
     Threads join on message ids (In-Reply-To/References), so a reply that
@@ -167,6 +177,11 @@ def awaiting_reply(mails: list[MailEvent], now: datetime) -> list[Signal]:
     so without it each unanswered thread of the backfill would arrive at once.
     `at` is when the message arrived, not when the wait crossed the line,
     because the line moves as his history grows and the key must not.
+
+    A thread is whatever the events' `refs` join: message ids for mail, or one shared
+    value (a chat id) for a source that has no ids to quote, so the same detector serves
+    every source with inbound and outbound events. `wording` turns the numbers into
+    (title, detail) for a definition's templates; without it the mail wording stays.
     """
     mine = {m.sender for m in mails if m.sent}
     parent: dict[str, str] = {}
@@ -212,10 +227,13 @@ def awaiting_reply(mails: list[MailEvent], now: datetime) -> list[Signal]:
             continue
         usual = statistics.median(pool)
         who = m.name or m.sender
-        out.append(Signal("awaiting-reply", who, m.ts,
-                          f"{who} wrote {_ago(wait)} ago and has had no reply from you; "
-                          f"you usually answer {whose} within {_ago(usual)}",
-                          wait / 3600, usual / 3600, [m.event_id], ref=m.node))
+        title, detail = "", (f"{who} wrote {_ago(wait)} ago and has had no reply from you; "
+                             f"you usually answer {whose} within {_ago(usual)}")
+        if wording:
+            title, detail = wording({"subject": who, "who": who, "ago": _ago(wait), "usual": _ago(usual),
+                                     "whose": whose, "wait": wait / 3600, "name": kind})
+        out.append(Signal(kind, who, m.ts, detail, wait / 3600, usual / 3600, [m.event_id],
+                          ref=m.node, label=title))
     return out
 
 
@@ -255,78 +273,167 @@ def parse_cursor(text: str | None) -> datetime | None:
     if not text:
         return None
     d = datetime.fromisoformat(text)
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
 # --- collection: SQL feeds the detectors above ------------------------------
 # `q(sql, params) -> rows` is the api's reader, passed in so this module needs
-# no connection of its own and tests can hand it a fake.
+# no connection of its own and tests can hand it a fake. What to look at and how to
+# word it comes from the signal definitions (`signal_defs`), shipped and user's.
 
-_NIGHT = r"^Sleep\D*(\d+)h(\d\d)"
+log = logging.getLogger("chronicle.signals")
+
+
+def gap_signal(kind: str, subject: str, active_days: list[date], now: datetime,
+               evidence: list[int] | None, title: str, detail: str) -> Signal | None:
+    """The generic gap rule: quiet for longer than any earlier break (the three gap
+    detectors above are this with their own words). Titles and details are templates."""
+    days = sorted(set(active_days))
+    if len(days) < 4:
+        return None
+    gaps = [float((b - a).days) for a, b in pairwise(days)]
+    quiet = (now.date() - days[-1]).days
+    if not _outlier(float(quiet), gaps, high=True):
+        return None
+    longest = int(max(gaps))
+    names = {"subject": subject, "quiet": quiet, "longest": longest,
+             "usual": statistics.median(gaps), "name": kind}
+    # anchored where the gap first passed his longest, not at `now` (see contact_gap)
+    return Signal(kind, subject, _midnight(days[-1] + timedelta(longest + 1)),
+                  defs.render(detail, names), float(quiet), float(statistics.median(gaps)),
+                  evidence or [], label=defs.render(title, names))
+
+
+def _esc(sql: str) -> str:
+    return sql.replace("%", "%%")
+
+
+def _scope(d, params: bool = False) -> str:
+    """`source = 'x' AND kind IN (...) AND <where clauses>`: the events a definition looks at."""
+    parts = [f"source = {defs.sql_literal(d.source)}"]
+    if d.kind:
+        parts.append(f"kind IN ({', '.join(defs.sql_literal(k) for k in d.kind)})")
+    parts += [defs.clause_sql(c) for c in d.where]
+    sql = " AND ".join(parts)
+    return _esc(sql) if params else sql
+
+
+def _json_field(path: str) -> str:
+    """`payload.refs` -> `payload->'refs'` (the value as JSON, not text)."""
+    defs.sql_field(path)
+    head, *rest = path.split(".")
+    return head if not rest else head + "".join(f"->'{p}'" for p in rest)
+
+
+def _nest(path: str, value) -> dict:
+    out: dict = value
+    for part in reversed(path.split(".")):
+        out = {part: out}
+    return out
+
+
+def _run_gap(d, q, now: datetime) -> list[Signal | None]:
+    where = _scope(d)
+    if d.group:
+        key, label = defs.sql_field(d.group), defs.sql_field(d.label or d.group)
+        rows = q(f"SELECT {key}, max({label}), array_agg(DISTINCT ts::date), max(event_id) "
+                 f"FROM event WHERE {where} GROUP BY {key}")
+        return [gap_signal(d.name, title or chat, list(days), now, [last_id], d.title, d.detail)
+                for chat, title, days, last_id in rows]
+    if d.evidence:
+        rows = q(f"SELECT DISTINCT ts::date, max(event_id) FROM event WHERE {where} GROUP BY 1")
+        return [gap_signal(d.name, d.subject or d.source, [r[0] for r in rows], now,
+                           [rows[-1][1]] if rows else [], d.title, d.detail)]
+    rows = q(f"SELECT DISTINCT ts::date FROM event WHERE {where}")
+    return [gap_signal(d.name, d.subject or d.source, [r[0] for r in rows], now, None, d.title, d.detail)]
+
+
+def _extract_sql(d) -> tuple[str, int]:
+    """The value template as SQL over the pattern's groups, and how many `%s` it took."""
+    n = 0
+
+    def group(m):
+        nonlocal n
+        n += 1
+        return f"(regexp_match(text, %s))[{m[1]}]::numeric"
+    return re.sub(r"\{(\d+)\}", group, d.extract["value"]), n
+
+
+def _run_outlier(d, q, now: datetime) -> list[Signal | None]:
+    high = d.direction == "high"
+    month = d.period == "month"
+    day = f"({defs.sql_field(d.day_from)})::date" if d.day_from else "ts::date"
+    if d.extract:
+        expr, n = _extract_sql(d)
+        pat = d.extract["pattern"]
+        rows = q(f"SELECT {day}, {expr}, event_id FROM event WHERE {_scope(d, True)} AND text ~ %s "
+                 "ORDER BY 1", (pat,) * (n + 1))
+    else:
+        total = f"sum(abs(({defs.sql_field(d.value_field)})::float))"
+        if month:
+            rows = q(f"SELECT to_char(ts, 'YYYY-MM'), {total}, max(event_id), max(ts) "
+                     f"FROM event WHERE {_scope(d)} GROUP BY 1 ORDER BY 1")
+        else:
+            rows = q(f"SELECT {day}, {total}, max(event_id) FROM event WHERE {_scope(d)} "
+                     "GROUP BY 1 ORDER BY 1")
+    if len(rows) < 2:
+        return []
+    key, value, eid, *rest = rows[-1]
+    history = [float(r[1]) for r in rows[:-1]]
+    value = float(value)
+    if not _outlier(value, history, high):
+        return []
+    subject = key if isinstance(key, str) else key.isoformat()
+    at = rest[0] if month and rest else _midnight(key)
+    base = statistics.median(history)
+    names = {"subject": subject, "value": value, "baseline": base, "name": d.name}
+    return [Signal(d.name, subject, at, defs.render(d.detail, names), value, base, [eid],
+                   label=defs.render(d.title, names))]
+
+
+def _run_awaiting(d, q, now: datetime) -> list[Signal | None]:
+    link = _json_field(d.refs) if d.refs else defs.sql_field(d.thread)
+    who = defs.sql_field(d.who) if d.who else "NULL::text"
+    rows = q(f"SELECT event_id, source_id, ts, {defs.sql_field(d.mine.field)}, actor, {who}, {link} "
+             f"FROM event WHERE {_scope(d)} ORDER BY ts")
+    mails = []
+    for eid, sid, ts, mine, actor, name, ref in rows:
+        sent = defs.eval_clause(d.mine, _nest(d.mine.field, mine))
+        refs = list(ref or []) if d.refs else ([str(ref)] if ref else [])
+        mails.append(MailEvent(eid, sid, refs, ts, sent, actor or "", name or ""))
+
+    def wording(names: dict) -> tuple[str, str]:
+        return defs.render(d.title, names), defs.render(d.detail, names)
+    return awaiting_reply(mails, now, d.name, wording)
+
+
+def _run_latest(d, q, now: datetime) -> list[Signal | None]:
+    where = _scope(d)
+    subject = defs.sql_field(d.subject_from) if d.subject_from else "NULL::text"
+    rows = q(f"SELECT {subject}, ts, event_id FROM event WHERE {where} "
+             f"AND ts >= (SELECT max(ts)::date FROM event WHERE {where}) ORDER BY ts")
+    out: list[Signal | None] = []
+    for title, ts, eid in rows:
+        names = {"subject": title or d.subject or d.name, "name": d.name}
+        out.append(Signal(d.name, names["subject"], ts, defs.render(d.detail, names), 1.0, 0.0, [eid],
+                          label=defs.render(d.title, names)))
+    return out
+
+
+_RULES = {"gap": _run_gap, "outlier": _run_outlier, "awaiting": _run_awaiting, "latest": _run_latest}
 
 
 def collect(q, now: datetime) -> list[Signal]:
+    """Every enabled signal definition over his history. A definition of his own that fails
+    (a typo in a field, a source with no such column) is logged and skipped: one bad file must
+    not take `/signals` down. A shipped one is not shielded; a failure there is a bug."""
     out: list[Signal | None] = []
-
-    # contact gap: one-to-one chats only; a group's silence is not a person's.
-    for chat, title, days, last_id in q("""
-            SELECT thread_key, max(payload->>'chat_title'),
-                   array_agg(DISTINCT ts::date), max(event_id)
-            FROM event
-            WHERE source = 'telegram' AND kind = 'message'
-              AND payload->>'chat_type' = 'user'
-            GROUP BY thread_key"""):
-        out.append(contact_gap(title or chat, list(days), now, [last_id]))
-
-    # spend: withdrawals per month; the newest month against the earlier ones.
-    months = q("""
-            SELECT to_char(ts, 'YYYY-MM'), sum(abs((payload->>'amount')::float)),
-                   max(event_id), max(ts)
-            FROM event
-            WHERE source = 'firefly' AND kind = 'transaction'
-              AND payload->>'type' = 'Withdrawal'
-            GROUP BY 1 ORDER BY 1""")
-    if len(months) > 1:
-        m, total, eid, last_ts = months[-1]
-        out.append(spend(m, total, [r[1] for r in months[:-1]], last_ts, [eid]))
-
-    # sleep: the newest night against all earlier ones.
-    nights = q("""
-            SELECT (payload->>'day')::date,
-                   (regexp_match(text, %s))[1]::int
-                 + (regexp_match(text, %s))[2]::int / 60.0,
-                   event_id
-            FROM event
-            WHERE source = 'oura' AND kind = 'sleep' AND text ~ %s
-            ORDER BY 1""", (_NIGHT,) * 3)
-    if len(nights) > 1:
-        day, hours, eid = nights[-1]
-        out.append(sleep(day, float(hours), [float(r[1]) for r in nights[:-1]], [eid]))
-
-    days = [r[0] for r in q("""SELECT DISTINCT ts::date FROM event
-                               WHERE source = 'wakapi' AND kind = 'coding_session'""")]
-    out.append(coding_gap("wakapi", days, now))
-
-    # agents: a break in sessions longer than any earlier one, and the board items that reached done on the
-    # newest day that has any. Stateless on purpose: `raised` stamps the first sight, and a query that dropped
-    # an item once stamped would make it vanish from /signals on the next call.
-    adays = q("""SELECT DISTINCT ts::date, max(event_id) FROM event
-                 WHERE source = 'sessions' AND kind = 'turn_summary' GROUP BY 1""")
-    out.append(agent_gap([r[0] for r in adays], now, [adays[-1][1]] if adays else []))
-    for title, ts, eid in q("""
-            SELECT payload->>'title', ts, event_id FROM event
-            WHERE source = 'sessions' AND kind = 'board_state' AND payload->>'state' = 'done'
-              AND ts >= (SELECT max(ts)::date FROM event WHERE source = 'sessions' AND kind = 'board_state'
-                           AND payload->>'state' = 'done')
-            ORDER BY ts"""):
-        out.append(Signal("board-done", title or "board item", ts, "a board item reached done",
-                          1.0, 0.0, [eid]))
-
-    # awaiting reply: his inbox and his sent folder as one stream; the detector joins the threads.
-    out.extend(awaiting_reply([
-        MailEvent(eid, sid, list(refs or []), ts, kind == "sent", actor or "", name or "")
-        for eid, sid, ts, kind, actor, name, refs in q("""
-            SELECT event_id, source_id, ts, kind, actor, payload->>'from_name', payload->'refs'
-            FROM event WHERE source = 'mail' AND kind IN ('message', 'sent')
-            ORDER BY ts""")], now))
+    for d in signal_defs.active():
+        if d.shipped:
+            out.extend(_RULES[d.rule](d, q, now))
+            continue
+        try:
+            out.extend(_RULES[d.rule](d, q, now))
+        except Exception:
+            log.exception("signal definition %s (%s) failed; skipped", d.name, d.file)
     return [s for s in out if s]

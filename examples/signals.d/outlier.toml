@@ -1,0 +1,11 @@
+# The newest period against every earlier one (the median is the baseline).
+name = "steps"
+rule = "outlier"
+source = "oura"
+kind = ["activity"]
+period = "day"
+field = "payload.steps"
+aggregate = "sum"
+direction = "low"
+title = "Quiet day on {subject}"
+detail = "{value:fixed=0} steps on {subject}; the median day is {baseline:fixed=0}"

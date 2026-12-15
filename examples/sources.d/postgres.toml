@@ -1,0 +1,24 @@
+# Any PostgreSQL database, read-only (the session is set read-only before the query runs).
+# The connection string is a secret, so only the NAME of its variable is written here.
+name = "bookmarks"
+reader = "postgres"
+density = "discrete"
+tier = 4
+why = "Saved links: one event per bookmark, dated by when it was saved."
+dsn_env = "BOOKMARKS_DB_URL"
+query = '''
+SELECT id, created_at, title, url
+FROM bookmarks
+WHERE created_at > :since AND created_at <= :until
+ORDER BY created_at, id
+'''
+
+[map]
+ts = "{created_at}"
+source_id = "{id}"
+kind = "bookmark"
+thread_key = "bookmarks"
+text = "{title}"
+
+[map.payload]
+url = "{url}"

@@ -167,15 +167,6 @@ POLICIES: list[SourcePolicy] = [
         "every timeline, recorded without curating. One event per day per kind.",
         "Complete days only; today's row is still being upserted.",
     ),
-    SourcePolicy(
-        "mail", Density.DISCRETE, Tier.ARTIFACT, "personal",
-        "Mail the owner received or wrote, from the mail-sync Maildir: sender, "
-        "subject and a two-line snippet. Complements telegram for anything "
-        "formal. His sent folders are `kind=sent` events: they let "
-        "`signals.awaiting_reply` see that he answered.",
-        "A mailbox is mostly machines. Only the configured folders, and bulk, "
-        "list and auto-submitted mail is dropped in the adapter.",
-    ),
 
     # ---------------- Tier 4 — AMBIENT --------------------------------------
     SourcePolicy(
@@ -221,12 +212,14 @@ NOT_SOURCES = {
 
 
 def enabled(max_tier: Tier = Tier.CORE) -> list[SourcePolicy]:
-    """Policies up to and including `max_tier`.
+    """Policies up to and including `max_tier`, declared sources (sources.d, plugins) included.
 
     Default is CORE deliberately. Open the next tier only after measuring that
     retrieval precision did not drop — adding sources is not monotonically
     good, and the point of the tiers is to make a regression attributable.
     """
+    from . import declared          # lazy: declared imports the adapters, which import this
+    declared.ensure_loaded()
     return [p for p in POLICIES if p.tier <= max_tier]
 
 
@@ -237,3 +230,13 @@ def conflicts(active: set[str]) -> list[str]:
         out.append("dawarich and owntracks read the same GPS signal — "
                    "enabling both double-counts every trip")
     return out
+
+
+# Sources defined by a shipped file (today: mail, chronicle/defaults/sources.d/mail.toml) put
+# their policy here, in tier order, so every reader of POLICIES / BY_SOURCE sees them.
+def _install_shipped() -> None:
+    from . import declared
+    declared.install_shipped()
+
+
+_install_shipped()
