@@ -9,7 +9,6 @@ import asyncio
 import re
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).parent.parent
 
@@ -35,10 +34,8 @@ def test_dockerfile_and_pyproject_pin_the_same_mcp_range():
 
 
 def test_tool_surface_is_unchanged():
-    # `make test` installs only pytest/ruff/numpy, so this skips there; it runs
-    # wherever the mcp 2.x SDK is installed.
-    pytest.importorskip("httpx")
-    pytest.importorskip("mcp.server.mcpserver")
+    # The 1.0 snapshot test: it must never skip. `make test` and CI install httpx and
+    # the mcp SDK so it runs; a missing SDK is an ImportError here, a red test.
     from chronicle.mcp_server import mcp
 
     tools = asyncio.run(mcp.list_tools())
@@ -47,7 +44,6 @@ def test_tool_surface_is_unchanged():
 
 
 def test_client_sends_the_api_bearer_when_a_token_is_set(monkeypatch):
-    pytest.importorskip("mcp")
     import importlib
 
     from chronicle import mcp_server
