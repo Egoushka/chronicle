@@ -8,6 +8,8 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-16
+
 ### Fixed
 - Mail resumes per folder. One watermark per source left a folder read for the first time later (Sent, behind an INBOX that was already ingested) unread, so `awaiting-reply` never saw an answer. The worker now takes each folder's resume point from the events already stored (`payload.arrived`, the file's download time, newly kept on every mail event) and a folder with nothing stored starts from the backfill window. Events stored before this fall back to the source watermark. The source watermark itself no longer moves backwards.
 
