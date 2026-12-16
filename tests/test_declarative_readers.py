@@ -404,3 +404,16 @@ def test_the_worker_asks_the_store_for_each_part_and_a_reader_without_parts_for_
         "INBOX": datetime(2026, 11, 22, tzinfo=timezone.utc), "Sent": None}
     assert conn.c.params == ("folder", "mail", "folder")
     assert worker._known_parts(conn, "telegram", object()) is None
+
+
+def test_the_mail_adapter_the_worker_builds_resumes_per_folder_too(dirs, tmp_path):
+    """The worker gets `MailAdapter`, a facade over the declared adapter; it must pass the parts on
+    (1.0.1 shipped without this and Sent was still never read)."""
+    from chronicle.adapters.mail import MailAdapter
+    root = tmp_path / "mail"
+    G.write_mail(root)
+    ad = MailAdapter(root)
+    assert ad.part_key == "folder"
+    newest_inbox = datetime(2026, 11, 22, tzinfo=timezone.utc)
+    got = list(ad.fetch(since=newest_inbox, known={"INBOX": newest_inbox}))
+    assert _kinds(got) == {"sent"} and len(got) == 6

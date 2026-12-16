@@ -84,6 +84,10 @@ class MailAdapter(Adapter):
         self._inner = DeclaredAdapter(d)
         return self
 
-    def fetch(self, since: datetime | None = None,
-              until: datetime | None = None) -> Iterator[SourceEvent]:
-        return self._inner.fetch(since, until)
+    @property
+    def part_key(self) -> str | None:
+        return self._inner.part_key
+
+    def fetch(self, since: datetime | None = None, until: datetime | None = None,
+              known: dict[str, datetime | None] | None = None) -> Iterator[SourceEvent]:
+        return self._inner.fetch(since, until, known)
