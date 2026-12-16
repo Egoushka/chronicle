@@ -108,7 +108,9 @@ def cmd_ingest(args) -> int:
 
         n = refreshed = 0
         try:
-            for batch in _chunked(ad.fetch(since=since), BATCH_SIZE):
+            parts = _known_parts(conn, policy.source, ad)
+            kw = {} if parts is None else {"known": parts}
+            for batch in _chunked(ad.fetch(since=since, **kw), BATCH_SIZE):
                 changed = _write_events(conn, batch)
                 # Same transaction as the event update: a crash between the
                 # two would leave a segment citing text it no longer shows,
@@ -294,9 +296,25 @@ def _refresh_segments(conn, keys: list[str]) -> int:
 
 
 def _set_watermark(conn, source: str, ts: datetime) -> None:
+    # Never backwards: a part read for the first time (a mail folder) starts older than the
+    # source's watermark, and its batches must not pull the watermark back with them.
     with conn.cursor() as cur:
-        cur.execute("UPDATE source SET last_ingested_at = %s WHERE source = %s",
-                    (ts, source))
+        cur.execute("UPDATE source SET last_ingested_at = GREATEST(last_ingested_at, %s) "
+                    "WHERE source = %s", (ts, source))
+
+
+def _known_parts(conn, source: str, ad) -> dict[str, datetime | None] | None:
+    """For a reader that resumes per part (mail folders): each part with stored events and the
+    newest `arrived` stored for it, None when its events predate `arrived` being kept. None
+    when the reader has no parts. Derived from the stored events, so nothing is configured."""
+    key = getattr(ad, "part_key", None)
+    if not key:
+        return None
+    with conn.cursor() as cur:
+        cur.execute("""SELECT payload->>%s, max((payload->>'arrived')::timestamptz)
+                         FROM event WHERE source = %s AND payload->>%s IS NOT NULL
+                        GROUP BY 1""", (key, source, key))
+        return {part: at for part, at in cur.fetchall()}
 
 
 def _set_error(conn, source: str, err: str | None) -> None:

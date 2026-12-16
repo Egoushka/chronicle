@@ -111,6 +111,9 @@ class Reader:
     PREFILTERED = False
     #: true when rows arrive in the order the query gives and no sorting is wanted
     ORDERED = False
+    #: the payload key naming the part of a source that has its own place (a mail folder), or None.
+    #: The worker reads the newest stored `arrived` per part and hands it to `records` as `known`.
+    PART: str | None = None
 
     def __init__(self, file: Path | str, table: dict):
         self.file, self.table = file, table
@@ -136,6 +139,7 @@ class Reader:
 
     # -- runtime
     def records(self, since: datetime | None, until: datetime | None) -> Iterator[dict]:
+        """A reader with a PART also takes `known=None` (see PART)."""
         raise NotImplementedError
 
     def enrich(self, rec: dict) -> None:
@@ -265,6 +269,20 @@ class _MailReader(Reader):
         got = parse_folders(env_value(self.sent_env), default)
         return tuple(f for f in got if f not in (self.folders() or ()))
 
+    PART = "folder"
+
+    def floor(self, folder: str, since, known, first: datetime) -> datetime:
+        """Where to resume reading one folder. One watermark per source cannot do it: a folder
+        read for the first time later (Sent) holds files older than the INBOX watermark, and
+        they would never be read. `known` maps a folder to the newest `arrived` stored for it
+        (None: stored before `arrived` was kept, so the source watermark stands in); a folder
+        absent from it has nothing stored and starts at `first` (the reader's backfill start)."""
+        if known is None:
+            return since or first
+        if folder not in known:
+            return first
+        return known[folder] or since or first
+
     def exclude(self) -> tuple[str, ...]:
         env = env_value(self.exclude_env)
         items = env.replace(",", " ").split() if env else (self.exclude_lit or [])
@@ -291,17 +309,17 @@ class MaildirReader(_MailReader):
 
     name = "maildir"
 
-    def records(self, since, until):
+    def records(self, since, until, known=None):
         root = self.root()
         if not root.exists():
             raise FileNotFoundError(f"{root} not mounted")
         now = datetime.now(timezone.utc)
-        floor = since or (now - BACKFILL)
         folders, sent_folders, exclude = self.folders(), self.sent_folders(), self.exclude()
         cands = []
         for account in sorted(p for p in root.iterdir() if p.is_dir()):
             _report_folders(account, folders, sent_folders)
             for folder in (*folders, *sent_folders):
+                floor = self.floor(folder, since, known, now - BACKFILL)
                 for sub in ("cur", "new"):
                     d = account / folder / sub
                     if not d.is_dir():
@@ -331,6 +349,9 @@ class MaildirReader(_MailReader):
             rec["snippet"] = _snippet(BytesParser(policy=policy.default).parse(fh))
 
 
+EPOCH0 = datetime.fromtimestamp(0, timezone.utc)      # an mbox is read whole the first time
+
+
 @reader
 class MboxReader(_MailReader):
     """One mbox file, or a directory of them (a file's stem is the folder). `arrived` is the
@@ -351,7 +372,7 @@ class MboxReader(_MailReader):
         want = self.folders()
         return [f for f in files if not want or f.stem in want or f.name in want]
 
-    def records(self, since, until):
+    def records(self, since, until, known=None):
         import mailbox
         from io import BytesIO
         now = datetime.now(timezone.utc)
@@ -366,7 +387,7 @@ class MboxReader(_MailReader):
                     folder = f.stem
                     sent = folder in sent_folders
                     arrived = utc(parsedate_to_datetime(str(head["Date"])))   # no Date: skipped below
-                    if (since and arrived <= since) or (until and arrived > until):
+                    if arrived <= self.floor(folder, since, known, EPOCH0) or (until and arrived > until):
                         continue
                     rec = mail_record(head, "mbox", folder, sent, arrived, now, f"{f.name}:{key}", exclude)
                 except Exception as exc:                  # noqa: BLE001

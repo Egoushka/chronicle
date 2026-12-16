@@ -351,11 +351,17 @@ class DeclaredAdapter(Adapter):
         evs.sort(key=lambda e: (e.watermark_ts, e.source_id))
         yield from evs
 
-    def fetch(self, since: datetime | None = None, until: datetime | None = None) -> Iterator[SourceEvent]:
+    @property
+    def part_key(self) -> str | None:
+        """The payload key a reader keeps a separate resume point for (a mail folder), or None."""
+        return self.definition.impl.PART
+
+    def fetch(self, since: datetime | None = None, until: datetime | None = None,
+              known: dict[str, datetime | None] | None = None) -> Iterator[SourceEvent]:
         since = readers.utc(since) if since else None
         until = readers.utc(until) if until else None
         rd = self.definition.impl
-        rows = rd.records(since, until)
+        rows = rd.records(since, until, known) if rd.PART else rd.records(since, until)
         if self.definition.rollup is not None:
             yield from self._rolled(rows, since, until)
         elif rd.PREFILTERED or rd.ORDERED:

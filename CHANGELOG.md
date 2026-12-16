@@ -8,6 +8,11 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Fixed
+- Mail resumes per folder. One watermark per source left a folder read for the first time later (Sent, behind an INBOX that was already ingested) unread, so `awaiting-reply` never saw an answer. The worker now takes each folder's resume point from the events already stored (`payload.arrived`, the file's download time, newly kept on every mail event) and a folder with nothing stored starts from the backfill window. Events stored before this fall back to the source watermark. The source watermark itself no longer moves backwards.
+
+**Upgrade:** pull and restart. The next ingest reads every Sent folder from the backfill window once.
+
 ## [1.0.0] - 2026-12-16
 
 The public surface is the eight MCP tools (`recall`, `first_mention`, `evolution`, `tally`, `timeline`, `open_commitments`, `ground`, `lifeline_ask`), held by `tests/test_mcp_server.py::test_tool_surface_is_unchanged`. From here a new tool is a minor, a removed or renamed one a major, a fix a patch. No change to the code since 0.10.1.
