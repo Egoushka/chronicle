@@ -22,6 +22,7 @@ text = "From {from_name|from_addr}: {subject}[[ - {snippet}]]"
 
 [map.payload]
 folder = "{folder}"
+arrived = "{arrived}"
 subject = "{subject}"
 from = "{from_addr}"
 from_name = "{from_name}"
@@ -34,6 +35,7 @@ text = "To {who}: {subject}[[ - {snippet}]]"
 
 [map.case.payload]
 folder = "{folder}"
+arrived = "{arrived}"
 subject = "{subject}"
 from = "{from_addr}"
 to = "{to}"

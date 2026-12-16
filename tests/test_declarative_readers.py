@@ -327,3 +327,80 @@ def test_maildir_is_quiet_when_every_wanted_folder_exists(tmp_path, caplog):
     with caplog.at_level("INFO", logger=readers.log.name):
         readers._report_folders(acct, ("INBOX",), ("Sent",))
     assert not [r for r in caplog.records if "not found" in r.getMessage()]
+
+
+# ---------------------------------------------------------------------------
+#  mail resumes per folder (one source watermark left Sent unread behind INBOX)
+# ---------------------------------------------------------------------------
+
+def _mail(dirs, tmp_path):
+    root = tmp_path / "mail"
+    G.write_mail(root)
+    return define(dirs, "inbox", f"""
+        name = "inbox"
+        reader = "maildir"
+        density = "discrete"
+        tier = 3
+        bank = "personal"
+        why = "a test mailbox"
+        show_sample = false
+        path = "{root}"
+    """)
+
+
+def _kinds(events):
+    return {e.kind for e in events}
+
+
+def test_a_folder_with_nothing_stored_is_read_though_the_source_watermark_is_newer(dirs, tmp_path):
+    ad = _mail(dirs, tmp_path)
+    newest_inbox = datetime(2026, 11, 22, tzinfo=timezone.utc)
+    # before the fix: since alone, so every Sent file (all older) stayed unread
+    assert not list(ad.fetch(since=newest_inbox))
+    got = list(ad.fetch(since=newest_inbox, known={"INBOX": newest_inbox}))
+    assert _kinds(got) == {"sent"} and len(got) == 6
+
+
+def test_a_folder_with_stored_events_resumes_where_it_stopped(dirs, tmp_path):
+    ad = _mail(dirs, tmp_path)
+    last = datetime(2026, 11, 22, tzinfo=timezone.utc)
+    got = list(ad.fetch(since=last, known={"INBOX": last, "[Gmail]/Sent Mail": last}))
+    assert got == []
+    older = datetime(2026, 10, 7, tzinfo=timezone.utc)
+    got = list(ad.fetch(since=last, known={"INBOX": last, "[Gmail]/Sent Mail": older}))
+    assert _kinds(got) == {"sent"} and 0 < len(got) < 6
+
+
+def test_events_stored_before_arrived_was_kept_fall_back_to_the_source_watermark(dirs, tmp_path):
+    ad = _mail(dirs, tmp_path)
+    last = datetime(2026, 11, 22, tzinfo=timezone.utc)
+    assert list(ad.fetch(since=last, known={"INBOX": None, "[Gmail]/Sent Mail": None})) == []
+
+
+def test_a_mail_event_keeps_when_it_arrived(dirs, tmp_path):
+    ev = next(iter(_mail(dirs, tmp_path).fetch()))
+    assert datetime.fromisoformat(ev.payload["arrived"]).tzinfo is not None
+
+
+def test_the_worker_asks_the_store_for_each_part_and_a_reader_without_parts_for_nothing():
+    from chronicle import worker
+
+    class Cur:
+        def __init__(self): self.sql = None
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql, params): self.sql, self.params = sql, params
+        def fetchall(self): return [("INBOX", datetime(2026, 11, 22, tzinfo=timezone.utc)), ("Sent", None)]
+
+    class Conn:
+        def __init__(self): self.c = Cur()
+        def cursor(self): return self.c
+
+    class Parted:
+        part_key = "folder"
+
+    conn = Conn()
+    assert worker._known_parts(conn, "mail", Parted()) == {
+        "INBOX": datetime(2026, 11, 22, tzinfo=timezone.utc), "Sent": None}
+    assert conn.c.params == ("folder", "mail", "folder")
+    assert worker._known_parts(conn, "telegram", object()) is None
