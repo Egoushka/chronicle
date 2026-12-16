@@ -8,6 +8,10 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
+The public surface is the eight MCP tools (`recall`, `first_mention`, `evolution`, `tally`, `timeline`, `open_commitments`, `ground`, `lifeline_ask`), held by `tests/test_mcp_server.py::test_tool_surface_is_unchanged`. From here a new tool is a minor, a removed or renamed one a major, a fix a patch. No change to the code since 0.10.1.
+
 ## [0.10.1] - 2026-12-15
 
 ### Added
