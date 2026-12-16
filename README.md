@@ -37,7 +37,7 @@ suite.
 ```sh
 git clone --depth 1 https://github.com/Egoushka/chronicle && cd chronicle
 python -m venv .venv && . .venv/bin/activate
-pip install --quiet numpy pytest
+pip install --quiet numpy pytest httpx 'mcp>=2.2,<3'
 PYTHONPATH=. python .github/readme/demo.py
 PYTHONPATH=. python -m pytest tests -q
 ```
