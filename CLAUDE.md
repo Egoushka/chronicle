@@ -82,7 +82,7 @@ Each cost a debugging cycle. Regression tests exist for all of them; if a test
 named after one starts failing, the fix is being undone.
 
 Path-scoped rules in `.claude/rules/` hold the facts, loaded when matching files are touched:
-`adapters` (facts 1-5, 10-19, 39-41, 43, 52-55; source policy), `segmentation` (6-9, 44, 48),
+`adapters` (facts 1-5, 10-19, 39-41, 43, 52-56; source policy), `segmentation` (6-9, 44, 48),
 `retrieval` (20, 24-26, 34, 35, 45-47, 49), `mcp` (21-23), `erasure-privacy` (27-33, 36, 50, 51),
 `worker` (37, 38, 42). `status-eval` holds Status and the eval history; `memory-promotion` the Hindsight section.
 

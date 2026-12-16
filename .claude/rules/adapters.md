@@ -172,3 +172,12 @@ life. `make test` fails if an adapter has no policy, or if `dawarich` and
    that does not prefilter by `since` must filter spans by their END after rolling up (fact 5),
    or every run re-emits every span. `thread_key` templates are exempt from the literal-secret
    regex because a key such as `mail:acct:INBOX` looks like one.
+
+56. **A resume point is per part, and the shipped `mail` source is a facade.** A single
+    `source.last_ingested_at` watermark made a folder first read later (Sent, with older file
+    epochs) skip everything older than INBOX's newest file (1.0.1: `part_key` plus `known`, read
+    from the stored `watermark_ts` per `payload->>'folder'`). The worker builds `MailAdapter`,
+    not a `DeclaredAdapter`, so `part_key` and the `known` argument must pass through it (1.0.2:
+    1.0.1 shipped without that and read no Sent mail). Test through the adapter the worker
+    builds, never a stand-in. A "wanted folders not found: Sent, Sent Items…" log line is only the
+    reader listing names it tried; `[Gmail]/Sent Mail` is read.
