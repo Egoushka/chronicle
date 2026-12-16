@@ -8,6 +8,11 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-16
+
+### Fixed
+- The per-folder resume of 1.0.1 never reached the worker: the `mail` adapter it builds is a facade that dropped the per-folder resume points. It now passes them on, with a test through that adapter, so Sent folders are read.
+
 ## [1.0.1] - 2026-12-16
 
 ### Fixed
