@@ -8,6 +8,9 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Changed
+- Docs: `.claude/rules/adapters.md` fact 56 records the per-part resume and the facade trap.
+
 ## [1.0.2] - 2026-12-16
 
 ### Fixed
