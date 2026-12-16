@@ -23,7 +23,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.12" }
-      - run: pip install pytest numpy ruff
+      # httpx and mcp: tests/test_mcp_server.py is the 1.0 tool-surface snapshot and must never skip.
+      - run: pip install pytest numpy ruff httpx 'mcp>=2.2,<3'
       # bash -n: a quote inside ${VAR:?message} once broke two scripts silently.
       - run: for f in scripts/*.sh .githooks/*; do bash -n "$f"; done
       - run: PYTHONPATH=. python -m pytest tests/ -q

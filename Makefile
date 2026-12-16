@@ -9,13 +9,14 @@ TOOLS := $(VENV)/bin/pytest
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}'
 
-# pytest, ruff, and numpy — which segment.py imports at module scope, so the
-# suite cannot even be collected without it. Deliberately NOT `pip install -e
+# pytest, ruff, numpy and the MCP pair. numpy: segment.py imports it at module scope, so the
+# suite cannot even be collected without it. httpx and mcp: tests/test_mcp_server.py holds the
+# 1.0 tool surface and must never skip, so the SDK is installed (the same pin as pyproject). Deliberately NOT `pip install -e
 # .`: that pulls FlagEmbedding and sentence-transformers, gigabytes of torch,
 # for a unit suite that touches neither a model nor a database.
 $(TOOLS):
 	python3 -m venv $(VENV)
-	$(VENV)/bin/pip -q install pytest ruff numpy
+	$(VENV)/bin/pip -q install pytest ruff numpy httpx 'mcp>=2.2,<3'
 
 test: $(TOOLS)  ## run the unit suite (no DB, no models needed)
 	PYTHONPATH=. $(VENV)/bin/python -m pytest tests/ -q
