@@ -8,6 +8,19 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-26
+
+### Fixed
+- Lifeline says which days of the question's window have records when some have none, in
+  the answer and in a refusal: "Coding records cover 5 of 7 days. No record for 2
+  (2026-03-04, 2026-03-07)." It counts them in code, per kind of record the question is about, in
+  `LIFELINE_TZ` days, and tells a day the ring was not worn from a missing record. A
+  question about the "most" over partial data used to be refused or answered with no word of it.
+
+### Added
+- The log names what kind of reply cited nothing: `answered_uncited`,
+  `said_not_covered` or `unclear`. It carries no text of the reply.
+
 ## [1.0.3] - 2026-12-26
 
 ### Fixed
