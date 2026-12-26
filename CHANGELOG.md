@@ -8,6 +8,10 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Added
+- `scripts/enrich-batch.py`: scores a candidate enrich model on about 20 stored segments through the worker's prompt and parser, before `ENRICH_MODEL` switches to it. Prints counts only; the inputs file must be 0600 and is deleted with `--consume`. Its default model is `ovh/Mistral-Small-3.2-24B-Instruct-2506` (tier t2 in the privacy routes).
+- `scripts/sample-facts.sql`: lists current stored facts with their subject, object, confidence and source segment; `tests/test_sample_facts.py` runs it against a made-up schema when `CHRONICLE_TEST_DSN` is set.
+
 ### Changed
 - Docs: `.claude/rules/adapters.md` fact 56 records the per-part resume and the facade trap.
 
