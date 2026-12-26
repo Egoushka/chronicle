@@ -61,5 +61,6 @@ def test_a_refused_question_tells_the_caller_why(monkeypatch):
     from chronicle import mcp_server
     monkeypatch.setattr(mcp_server, "_client", httpx.AsyncClient(base_url="http://api", transport=httpx.MockTransport(
         lambda req: httpx.Response(404, json={"detail": "no events found in that window for those sources"}))))
-    with pytest.raises(ValueError, match="no events found"):
-        asyncio.run(mcp_server.lifeline_ask("How long did I code yesterday?"))
+    from mcp.server.mcpserver.exceptions import ToolError
+    with pytest.raises(ToolError, match="no events found"):   # through the SDK, which hides any other error's text
+        asyncio.run(mcp_server.mcp.call_tool("lifeline_ask", {"question": "How long did I code yesterday?"}))

@@ -113,6 +113,12 @@ def parse_window(question: str, since: datetime | None, until: datetime | None,
     return now - timedelta(days=30), now
 
 
+def _night_only(rows: list[dict]) -> list[dict]:
+    """For "last night": an oura activity or heart row describes a whole day, so it is no evidence
+    about a night. Only the sleep and readiness rows of that night are."""
+    return [r for r in rows if r["source"] != "oura" or r["text"].startswith(("Sleep", "Readiness"))]
+
+
 def pick_sources(question: str, wanted: list[str] | None = None) -> list[str]:
     if wanted:
         return [s for s in ALL_SOURCES if s in wanted]
@@ -210,12 +216,15 @@ def validate(raw: dict, cands: list[dict]) -> dict:
     """The contract: cited ids exist among the retrieved events, and there is one."""
     answer = str(raw.get("answer", "")).strip()
     tags = raw.get("citations") or []
+    if not isinstance(tags, list):
+        raise LifelineError("model reply was not valid JSON: citations is not a list", rule="bad_json")
     shown = {c["event_id"]: c for c in cands}
     cited: list[dict] = []
     for tag in tags:
         m = re.fullmatch(r"E?(\d+)", str(tag).strip())
         if not m or int(m.group(1)) not in shown:
-            raise LifelineError(f"model cited {tag!r}, which was not retrieved", rule="unknown_citation")
+            # The tag is model text, and event text can steer it: it goes to no log and no caller.
+            raise LifelineError("model cited an event that was not retrieved", rule="unknown_citation")
         c = shown[int(m.group(1))]
         if all(c["event_id"] != x["event_id"] for x in cited):
             cited.append(c)
@@ -231,8 +240,8 @@ def validate(raw: dict, cands: list[dict]) -> dict:
 
 
 RETRY = ("A first reply to this was refused: it was not the JSON asked for, or it cited no listed event. "
-         "If any listed event bears on the question, answer from it and cite its tag. "
-         "If none does, say so and cite nothing.")
+         "If the listed events answer the question, answer from them and cite their tags. "
+         "If they do not, say so and cite nothing.")
 
 
 def _answer(llm: Callable[[str, str], str], prompt: str, cands: list[dict]) -> dict:
@@ -259,6 +268,12 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     log.info("lifeline: sources=%s window=%s..%s", chosen, lo.date(), hi.date())
 
     cands = retrieve(query, chosen, lo, hi, question)
+    night = not (since or until) and "last night" in question.lower()
+    if night:
+        cands = _night_only(cands)
+        if not cands and chosen == ["oura"]:
+            raise LifelineError("last night's sleep is not stored yet: a day is read after it ends (UTC)",
+                                404, "night_not_stored")
     days: list[date] | None = None
     if (any(s in STRUCTURED for s in chosen) and any(s in NARRATIVE for s in chosen)
             and hi - lo > timedelta(days=2) and cands):
@@ -266,20 +281,23 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
             plan = _json(llm(PLAN_SYSTEM, f"QUESTION: {question}\n\nRECORDS:\n"
                              + _listing([c for c in cands if c["source"] in STRUCTURED])))
             days = [date.fromisoformat(d) for d in (plan.get("days") or [])][:5]
-        except Exception:                                   # noqa: BLE001
-            log.warning("lifeline: planning failed; reading the whole window", exc_info=True)
+        except Exception as exc:                            # noqa: BLE001
+            # The type only: the message can quote the model's reply.
+            log.warning("lifeline: planning failed (%s); reading the whole window", type(exc).__name__)
         if days:
             cands = retrieve(query, chosen, lo, hi, question, days)
     if not cands:
         raise LifelineError("no events found in that window for those sources", 404, "no_events")
 
     prompt = f"QUESTION: {question}\n\nEVENTS:\n{_listing(cands)}"
+    out = None
     try:
         out = _answer(llm, prompt, cands)
     except LifelineError as exc:
         # One reply that breaks the contract is not proof that the events hold no answer: the same
         # records gave 422 and then a cited answer (2026-12-26). The second reply meets the same rules.
         log.warning("lifeline: first reply refused rule=%s events=%d; asking once more", exc.rule, len(cands))
+    if out is None:             # outside the except: a failing second call must not chain the first
         out = _answer(llm, f"{prompt}\n\n{RETRY}", cands)
     out["window"] = [lo.isoformat(), hi.isoformat()]
     out["sources_read"] = chosen

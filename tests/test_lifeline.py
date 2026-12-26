@@ -213,6 +213,52 @@ def test_last_night_is_a_night_and_not_a_month():
     assert hi == NOW and timedelta(hours=12) <= hi - lo <= timedelta(hours=36)
 
 
+def night(rows, q="How did I sleep last night?", **kw):
+    seen: list[str] = []
+
+    def llm(system, user):
+        seen.append(user)
+        return json.dumps({"answer": "ok", "citations": [f"E{rows[-1][0]}"]})
+
+    def query(sql, params):     # honours the window, as the store does
+        return [r for r in rows if params[0] == "oura" and params[1] <= r[1] < params[2]]
+    return lifeline.ask(q, query=query, llm=llm, now=NOW, **kw), seen
+
+
+DAY_BEFORE = [(10, datetime(2026, 3, 9, 7, 0, tzinfo=UTC), "Sleep 4h00, score 50"),
+              (11, datetime(2026, 3, 9, 21, 0, tzinfo=UTC), "Activity 88, 9,412 steps")]
+
+
+def test_last_night_reads_its_own_sleep_row_and_no_day_row():
+    out, seen = night([*DAY_BEFORE, (12, datetime(2026, 3, 10, 7, 0, tzinfo=UTC), "Sleep 7h12, score 81")])
+    assert [c["event_id"] for c in out["citations"]] == [12]
+    assert "E10 " not in seen[0] and "E11 " not in seen[0]
+
+
+def test_last_night_not_stored_yet_says_so_and_asks_no_model():
+    with pytest.raises(lifeline.LifelineError, match="not stored yet") as err:
+        night(DAY_BEFORE)
+    assert (err.value.status, err.value.rule) == (404, "night_not_stored")
+
+
+@pytest.mark.parametrize("second", [RuntimeError("down"), '{"answer": "x", "citations": 5}'])
+def test_no_model_text_in_an_error_or_its_chain(second, caplog):
+    import traceback
+    left = ['{"answer": "x", "citations": ["MARKER"]}', second]
+
+    def llm(system, user):
+        if "calendar days" in system:
+            return '{"days": ["MARKER"]}'
+        reply = left.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    with caplog.at_level("INFO"), pytest.raises(Exception) as err:
+        ask(llm)
+    assert not left
+    assert "MARKER" not in "".join(traceback.format_exception(err.value)) + caplog.text
+
+
 def test_planner_runs_once_and_only_for_structured_plus_narrative():
     calls: list[str] = []
     ask(fake_llm(["E1"], calls))
