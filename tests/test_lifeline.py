@@ -246,6 +246,34 @@ def test_last_night_uses_its_own_row_when_it_is_stored():
     assert out["answer"] == "ok" and "E10 " not in seen[0]
 
 
+def test_last_night_with_an_old_newest_night_keeps_last_nights_chat():
+    store = {"oura": [(30, datetime(2026, 3, 6, 7, 0, tzinfo=UTC), "Sleep 6h00, score 70"),
+                      (31, datetime(2026, 3, 8, 21, 0, tzinfo=UTC), "Activity 88, 9,412 steps")],
+             "telegram": [(32, datetime(2026, 3, 7, 20, 0, tzinfo=UTC), "an older chat"),
+                          (33, datetime(2026, 3, 9, 20, 0, tzinfo=UTC), "last night's chat")]}
+    calls, seen = [], []
+
+    def llm(system, user):
+        seen.append(user)
+        return fake_llm(["E30", "E33"], calls)(system, user)
+    out = lifeline.ask("How did I sleep last night and what did we chat about?", now=NOW, llm=llm,
+                       query=lambda sql, p: [r for r in store.get(p[0], []) if p[1] <= r[1] < p[2]])
+    assert len(calls) == 1, "no planner: one night is already the narrow window"
+    assert [c["event_id"] for c in out["citations"]] == [30, 33]
+    assert "E31 " not in seen[0] and "E32 " not in seen[0]
+    assert "ended on 2026-03-06" in out["answer"]
+
+
+@pytest.mark.parametrize("q, about", [("What was the most interesting chat last night?", False),
+                                      ("Which restaurant did we discuss last night?", False),
+                                      ("Did I chat before I slept last night?", True)])
+def test_the_sleep_note_needs_a_sleep_word(q, about):
+    rows = {"telegram": [(20, datetime(2026, 3, 9, 20, 0, tzinfo=UTC), "a chat")], "oura": DAY_BEFORE}
+    out = lifeline.ask(q, now=NOW, llm=fake_llm(["E20"]), sources=["oura", "telegram"],
+                       query=lambda sql, p: [r for r in rows[p[0]] if p[1] <= r[1] < p[2]])
+    assert out["answer"].startswith("Last night's sleep") is about
+
+
 def test_last_night_about_something_else_says_nothing_of_sleep():
     row = (20, datetime(2026, 3, 9, 20, 0, tzinfo=UTC), "we talked about the move")
     out = lifeline.ask("What happened last night?", now=NOW, llm=fake_llm(["E20"]),

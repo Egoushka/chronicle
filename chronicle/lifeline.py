@@ -52,6 +52,8 @@ _HINTS = {
     "telegram": r"telegram|\bchat|discuss|message|\btalk|\bsaid\b|conversation",
     "mail": r"\bmail|e-mail|inbox|\bletter",
 }
+#: Stricter than the oura hint, which matches inside "interesting" and "restaurant".
+_SLEEP = re.compile(r"\b(sle(ep|pt)\w*|readiness|hrv|oura|rest(ed|ing)?|tired|recover\w*)\b", re.I)
 _LAST_NIGHT = re.compile(r"\blast night\b", re.I)
 _STOP = {"what", "when", "which", "where", "about", "after", "before", "that", "this", "with",
          "from", "have", "were", "there", "their", "your", "does", "into", "last", "week",
@@ -276,17 +278,17 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     log.info("lifeline: sources=%s window=%s..%s", chosen, lo.date(), hi.date())
 
     cands = retrieve(query, chosen, lo, hi, question)
-    note = ""
+    note, read_from = "", lo     # read_from: the reported window start; lo keeps deciding what is read
     if not (since or until) and _LAST_NIGHT.search(question):
         cands = _night_only(cands)
-        about_sleep = chosen == ["oura"] or ("oura" in chosen and re.search(_HINTS["oura"], question.lower()))
+        about_sleep = chosen == ["oura"] or ("oura" in chosen and _SLEEP.search(question))
         if about_sleep and all(c["source"] != "oura" for c in cands):
             newest = _newest_night(query, lo, question)
             if newest:
                 cands = sorted(cands + newest, key=lambda r: (r["source"], r["ts"]))
-                lo = min(r["ts"] for r in newest)
+                read_from = min(r["ts"] for r in newest)
                 note = ("Last night's sleep is not stored yet; the newest stored night ended on "
-                        f"{newest[0]['ts'].astimezone(_tz()).date()}. ")
+                        f"{newest[0]['ts'].astimezone(timezone.utc).date()}. ")   # the adapter's day
             elif chosen == ["oura"]:
                 raise LifelineError("no night stored in the last week", 404, "no_events")
     days: list[date] | None = None
@@ -316,7 +318,7 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     if out is None:             # outside the except: a failing second call must not chain the first
         out = _answer(llm, f"{prompt}\n\n{RETRY}", cands)
     out["answer"] = note + out["answer"]     # written here, not by the model: which night this is
-    out["window"] = [lo.isoformat(), hi.isoformat()]
+    out["window"] = [read_from.isoformat(), hi.isoformat()]
     out["sources_read"] = chosen
     return out
 
