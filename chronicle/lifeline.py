@@ -33,6 +33,8 @@ from zoneinfo import ZoneInfo
 
 log = logging.getLogger(__name__)
 
+Query = Callable[[str, tuple], list[tuple]]
+
 STRUCTURED = ("oura", "wakapi")     # one row is already a day or a session
 NARRATIVE = ("telegram", "mail")    # many rows; ranked against the question
 ALL_SOURCES = STRUCTURED + NARRATIVE
@@ -50,17 +52,23 @@ _HINTS = {
     "telegram": r"telegram|\bchat|discuss|message|\btalk|\bsaid\b|conversation",
     "mail": r"\bmail|e-mail|inbox|\bletter",
 }
+#: Stricter than the oura hint, which matches inside "interesting" and "restaurant".
+_SLEEP = re.compile(r"\b(sle(ep|pt)\w*|readiness|hrv|oura|rest(ed|ing)?|tired|recover\w*)\b", re.I)
+_LAST_NIGHT = re.compile(r"\blast night\b", re.I)
 _STOP = {"what", "when", "which", "where", "about", "after", "before", "that", "this", "with",
          "from", "have", "were", "there", "their", "your", "does", "into", "last", "week",
          "month", "day", "days", "nights", "night", "most", "much", "many", "the", "and"}
 
 
 class LifelineError(Exception):
-    """The question cannot be answered from evidence. `status` is the HTTP code."""
+    """The question cannot be answered from evidence. `status` is the HTTP code,
+    `rule` the name of the rule that refused it: it goes to the log, which never
+    gets the question, the answer or an event."""
 
-    def __init__(self, message: str, status: int = 422):
+    def __init__(self, message: str, status: int = 422, rule: str = "bad_request"):
         super().__init__(message)
         self.status = status
+        self.rule = rule
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +100,8 @@ def parse_window(question: str, since: datetime | None, until: datetime | None,
     monday = today - timedelta(days=today.weekday())
     if m := re.search(r"last (\d{1,3}) days", ql):
         return now - timedelta(days=int(m.group(1))), now
+    if _LAST_NIGHT.search(question):      # a night belongs to two dates: noon to now
+        return at(today) - timedelta(hours=12), now
     if "yesterday" in ql:
         return at(today - timedelta(days=1)), at(today)
     if "today" in ql:
@@ -106,6 +116,19 @@ def parse_window(question: str, since: datetime | None, until: datetime | None,
     if "this month" in ql:
         return at(today.replace(day=1)), now
     return now - timedelta(days=30), now
+
+
+def _night_only(rows: list[dict]) -> list[dict]:
+    """For "last night": an oura activity or heart row describes a whole day, so it is no evidence
+    about a night. Only the sleep and readiness rows of that night are."""
+    return [r for r in rows if r["source"] != "oura" or r["text"].startswith(("Sleep", "Readiness"))]
+
+
+def _newest_night(query: Query, before: datetime, question: str) -> list[dict]:
+    """The sleep and readiness rows of the newest night stored in the week before `before`. A night
+    is stored only after its day ends in UTC, so on the day itself last night is never there."""
+    rows = _night_only(retrieve(query, ["oura"], before - timedelta(days=7), before, question))
+    return [r for r in rows if r["ts"].date() == max(x["ts"] for x in rows).date()]
 
 
 def pick_sources(question: str, wanted: list[str] | None = None) -> list[str]:
@@ -124,8 +147,6 @@ def _terms(question: str) -> list[str]:
 # ---------------------------------------------------------------------------
 #  3. retrieval
 # ---------------------------------------------------------------------------
-
-Query = Callable[[str, tuple], list[tuple]]
 
 
 def _rows(query: Query, source: str, lo: datetime, hi: datetime, terms: list[str]) -> list[dict]:
@@ -205,23 +226,42 @@ def validate(raw: dict, cands: list[dict]) -> dict:
     """The contract: cited ids exist among the retrieved events, and there is one."""
     answer = str(raw.get("answer", "")).strip()
     tags = raw.get("citations") or []
+    if not isinstance(tags, list):
+        raise LifelineError("model reply was not valid JSON: citations is not a list", rule="bad_json")
     shown = {c["event_id"]: c for c in cands}
     cited: list[dict] = []
     for tag in tags:
         m = re.fullmatch(r"E?(\d+)", str(tag).strip())
         if not m or int(m.group(1)) not in shown:
-            raise LifelineError(f"model cited {tag!r}, which was not retrieved")
+            # The tag is model text, and event text can steer it: it goes to no log and no caller.
+            raise LifelineError("model cited an event that was not retrieved", rule="unknown_citation")
         c = shown[int(m.group(1))]
         if all(c["event_id"] != x["event_id"] for x in cited):
             cited.append(c)
     if not answer:
-        raise LifelineError("model returned no answer")
+        raise LifelineError("model returned no answer", rule="empty_answer")
     if not cited:
-        raise LifelineError("no citations: the retrieved events did not support an answer")
+        raise LifelineError("no citations: the retrieved events did not support an answer",
+                            rule="no_citations")
     return {"answer": answer,
             "citations": [{"source": c["source"], "event_id": c["event_id"],
                            "ts": c["ts"].isoformat(), "snippet": c["text"][:SNIPPET]}
                           for c in cited]}
+
+
+RETRY = ("A first reply to this was refused: it was not the JSON asked for, or it cited no listed event. "
+         "If the listed events answer the question, answer from them and cite their tags. "
+         "If they do not, say so and cite nothing.")
+
+
+def _answer(llm: Callable[[str, str], str], prompt: str, cands: list[dict]) -> dict:
+    try:
+        raw = _json(llm(ANSWER_SYSTEM, prompt))
+    except (ValueError, KeyError) as exc:
+        raise LifelineError("model reply was not valid JSON", rule="bad_json") from exc
+    if not isinstance(raw, dict):
+        raise LifelineError("model reply was not valid JSON: not an object", rule="bad_json")
+    return validate(raw, cands)
 
 
 def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
@@ -238,6 +278,19 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     log.info("lifeline: sources=%s window=%s..%s", chosen, lo.date(), hi.date())
 
     cands = retrieve(query, chosen, lo, hi, question)
+    note, read_from = "", lo     # read_from: the reported window start; lo keeps deciding what is read
+    if not (since or until) and _LAST_NIGHT.search(question):
+        cands = _night_only(cands)
+        about_sleep = chosen == ["oura"] or ("oura" in chosen and _SLEEP.search(question))
+        if about_sleep and all(c["source"] != "oura" for c in cands):
+            newest = _newest_night(query, lo, question)
+            if newest:
+                cands = sorted(cands + newest, key=lambda r: (r["source"], r["ts"]))
+                read_from = min(r["ts"] for r in newest)
+                note = ("Last night's sleep is not stored yet; the newest stored night ended on "
+                        f"{newest[0]['ts'].astimezone(timezone.utc).date()}. ")   # the adapter's day
+            elif chosen == ["oura"]:
+                raise LifelineError("no night stored in the last week", 404, "no_events")
     days: list[date] | None = None
     if (any(s in STRUCTURED for s in chosen) and any(s in NARRATIVE for s in chosen)
             and hi - lo > timedelta(days=2) and cands):
@@ -245,19 +298,27 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
             plan = _json(llm(PLAN_SYSTEM, f"QUESTION: {question}\n\nRECORDS:\n"
                              + _listing([c for c in cands if c["source"] in STRUCTURED])))
             days = [date.fromisoformat(d) for d in (plan.get("days") or [])][:5]
-        except Exception:                                   # noqa: BLE001
-            log.warning("lifeline: planning failed; reading the whole window", exc_info=True)
+        except Exception as exc:                            # noqa: BLE001
+            # The type only: the message can quote the model's reply.
+            log.warning("lifeline: planning failed (%s); reading the whole window", type(exc).__name__)
         if days:
             cands = retrieve(query, chosen, lo, hi, question, days)
     if not cands:
-        raise LifelineError("no events found in that window for those sources", 404)
+        raise LifelineError("no events found in that window for those sources", 404, "no_events")
 
+    told = f"\n\nNOTE: {note}Answer the sleep part for that night." if note else ""
+    prompt = f"QUESTION: {question}{told}\n\nEVENTS:\n{_listing(cands)}"
+    out = None
     try:
-        raw = _json(llm(ANSWER_SYSTEM, f"QUESTION: {question}\n\nEVENTS:\n{_listing(cands)}"))
-    except (ValueError, KeyError) as exc:
-        raise LifelineError(f"model reply was not valid JSON: {exc}") from exc
-    out = validate(raw, cands)
-    out["window"] = [lo.isoformat(), hi.isoformat()]
+        out = _answer(llm, prompt, cands)
+    except LifelineError as exc:
+        # One reply that breaks the contract is not proof that the events hold no answer: the same
+        # records gave 422 and then a cited answer (2026-12-26). The second reply meets the same rules.
+        log.warning("lifeline: first reply refused rule=%s events=%d; asking once more", exc.rule, len(cands))
+    if out is None:             # outside the except: a failing second call must not chain the first
+        out = _answer(llm, f"{prompt}\n\n{RETRY}", cands)
+    out["answer"] = note + out["answer"]     # written here, not by the model: which night this is
+    out["window"] = [read_from.isoformat(), hi.isoformat()]
     out["sources_read"] = chosen
     return out
 
