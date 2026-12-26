@@ -23,7 +23,12 @@ fi
 
 patterns=$(mktemp)
 trap 'rm -f "$patterns"' EXIT
-grep -vE '^[[:space:]]*(#|$)' "$terms" > "$patterns" || true
+bom=$(printf '\357\273\277')
+lines=$(sed "1s/^$bom//" "$terms" | grep -vE '^[[:space:]]*(#|$)') || {
+  echo "pre-commit: could not read .private-terms. Fix it." >&2
+  exit 1
+}
+printf '%s\n' "$lines" | tr -d '\r' > "$patterns"
 
 # Whole index, not just this commit's diff: a term that slipped in earlier blocks too.
 # git grep exits 1 for no match and >1 for an error such as a malformed pattern; an error must
