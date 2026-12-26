@@ -28,12 +28,18 @@ from datetime import datetime
 
 from chronicle import enrich
 
-MAX_CALLS = 20          # HTTP requests per run, retries included; the sample is at most this many segments
-PARSE_MIN = 0.95        # replies that parse as the JSON object the worker reads
-REQUIRED_MIN = 0.95     # parsed replies that carry every key the worker reads
-IMPORTANCE_NEAR = 0.2   # a reply's importance within this of the stored one agrees
-IMPORTANCE_MIN = 0.7    # share of segments whose importance agrees
-FACT_MIN = 0.5          # share of stored (subject, predicate) pairs the reply also produces
+# derive: judgment, a small sample that still gives a rate
+MAX_CALLS = 20  # HTTP requests per run with retries; also the largest sample
+# derive: judgment, one miss in MAX_CALLS
+PARSE_MIN = 0.95  # replies that parse as the JSON object the worker reads
+# derive: judgment, one miss in MAX_CALLS
+REQUIRED_MIN = 0.95  # parsed replies that carry every key the worker reads
+# derive: judgment, a fifth of the 0..1 scale
+IMPORTANCE_NEAR = 0.2  # a reply's importance within this of the stored one agrees
+# derive: judgment, 14 of MAX_CALLS
+IMPORTANCE_MIN = 0.7  # share of segments whose importance agrees
+# derive: judgment, half, as two models word facts differently
+FACT_MIN = 0.5  # stored (subject, predicate) pairs the reply also has
 REQUIRED_KEYS = ("summary", "topics", "importance", "facts", "commitments")
 ABORT_STATUS = (401, 402, 403, 429)
 DEFAULT_MODEL = "ovh/Mistral-Small-3.2-24B-Instruct-2506"
