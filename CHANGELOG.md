@@ -11,8 +11,8 @@ says so under **Upgrade**.
 ### Fixed
 - Lifeline asks the model once more when its first reply breaks the contract (no
   citation, an unknown one, not JSON) before it refuses. "Last night" is a window
-  of its own instead of the last 30 days, and says so when that night is not
-  stored yet.
+  of its own instead of the last 30 days; when that night is not stored yet,
+  the newest stored one answers and the answer says which.
 - A refused question names its rule in the log, and `lifeline_ask` passes the
   reason to the caller. Neither carries text the model wrote.
 

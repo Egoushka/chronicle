@@ -33,6 +33,8 @@ from zoneinfo import ZoneInfo
 
 log = logging.getLogger(__name__)
 
+Query = Callable[[str, tuple], list[tuple]]
+
 STRUCTURED = ("oura", "wakapi")     # one row is already a day or a session
 NARRATIVE = ("telegram", "mail")    # many rows; ranked against the question
 ALL_SOURCES = STRUCTURED + NARRATIVE
@@ -50,6 +52,7 @@ _HINTS = {
     "telegram": r"telegram|\bchat|discuss|message|\btalk|\bsaid\b|conversation",
     "mail": r"\bmail|e-mail|inbox|\bletter",
 }
+_LAST_NIGHT = re.compile(r"\blast night\b", re.I)
 _STOP = {"what", "when", "which", "where", "about", "after", "before", "that", "this", "with",
          "from", "have", "were", "there", "their", "your", "does", "into", "last", "week",
          "month", "day", "days", "nights", "night", "most", "much", "many", "the", "and"}
@@ -95,7 +98,7 @@ def parse_window(question: str, since: datetime | None, until: datetime | None,
     monday = today - timedelta(days=today.weekday())
     if m := re.search(r"last (\d{1,3}) days", ql):
         return now - timedelta(days=int(m.group(1))), now
-    if "last night" in ql:      # a night belongs to two dates: noon to now
+    if _LAST_NIGHT.search(question):      # a night belongs to two dates: noon to now
         return at(today) - timedelta(hours=12), now
     if "yesterday" in ql:
         return at(today - timedelta(days=1)), at(today)
@@ -119,6 +122,13 @@ def _night_only(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["source"] != "oura" or r["text"].startswith(("Sleep", "Readiness"))]
 
 
+def _newest_night(query: Query, before: datetime, question: str) -> list[dict]:
+    """The sleep and readiness rows of the newest night stored in the week before `before`. A night
+    is stored only after its day ends in UTC, so on the day itself last night is never there."""
+    rows = _night_only(retrieve(query, ["oura"], before - timedelta(days=7), before, question))
+    return [r for r in rows if r["ts"].date() == max(x["ts"] for x in rows).date()]
+
+
 def pick_sources(question: str, wanted: list[str] | None = None) -> list[str]:
     if wanted:
         return [s for s in ALL_SOURCES if s in wanted]
@@ -135,8 +145,6 @@ def _terms(question: str) -> list[str]:
 # ---------------------------------------------------------------------------
 #  3. retrieval
 # ---------------------------------------------------------------------------
-
-Query = Callable[[str, tuple], list[tuple]]
 
 
 def _rows(query: Query, source: str, lo: datetime, hi: datetime, terms: list[str]) -> list[dict]:
@@ -268,12 +276,19 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     log.info("lifeline: sources=%s window=%s..%s", chosen, lo.date(), hi.date())
 
     cands = retrieve(query, chosen, lo, hi, question)
-    night = not (since or until) and "last night" in question.lower()
-    if night:
+    note = ""
+    if not (since or until) and _LAST_NIGHT.search(question):
         cands = _night_only(cands)
-        if not cands and chosen == ["oura"]:
-            raise LifelineError("last night's sleep is not stored yet: a day is read after it ends (UTC)",
-                                404, "night_not_stored")
+        about_sleep = chosen == ["oura"] or ("oura" in chosen and re.search(_HINTS["oura"], question.lower()))
+        if about_sleep and all(c["source"] != "oura" for c in cands):
+            newest = _newest_night(query, lo, question)
+            if newest:
+                cands = sorted(cands + newest, key=lambda r: (r["source"], r["ts"]))
+                lo = min(r["ts"] for r in newest)
+                note = ("Last night's sleep is not stored yet; the newest stored night ended on "
+                        f"{newest[0]['ts'].astimezone(_tz()).date()}. ")
+            elif chosen == ["oura"]:
+                raise LifelineError("no night stored in the last week", 404, "no_events")
     days: list[date] | None = None
     if (any(s in STRUCTURED for s in chosen) and any(s in NARRATIVE for s in chosen)
             and hi - lo > timedelta(days=2) and cands):
@@ -289,7 +304,8 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     if not cands:
         raise LifelineError("no events found in that window for those sources", 404, "no_events")
 
-    prompt = f"QUESTION: {question}\n\nEVENTS:\n{_listing(cands)}"
+    told = f"\n\nNOTE: {note}Answer the sleep part for that night." if note else ""
+    prompt = f"QUESTION: {question}{told}\n\nEVENTS:\n{_listing(cands)}"
     out = None
     try:
         out = _answer(llm, prompt, cands)
@@ -299,6 +315,7 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
         log.warning("lifeline: first reply refused rule=%s events=%d; asking once more", exc.rule, len(cands))
     if out is None:             # outside the except: a failing second call must not chain the first
         out = _answer(llm, f"{prompt}\n\n{RETRY}", cands)
+    out["answer"] = note + out["answer"]     # written here, not by the model: which night this is
     out["window"] = [lo.isoformat(), hi.isoformat()]
     out["sources_read"] = chosen
     return out
