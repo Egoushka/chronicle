@@ -11,8 +11,12 @@ fi
 
 patterns=$(mktemp)
 trap 'rm -f "$patterns"' EXIT
-grep -vE '^[[:space:]]*(#|$)' "$terms" > "$patterns" || true
-[ -s "$patterns" ] || exit 0
+bom=$(printf '\357\273\277')
+lines=$(sed "1s/^$bom//" "$terms" | grep -vE '^[[:space:]]*(#|$)') || {
+  echo "commit-msg: could not read .private-terms. Fix it." >&2
+  exit 1
+}
+printf '%s\n' "$lines" | tr -d '\r' > "$patterns"
 
 status=0
 grep -v '^#' "$1" | grep -n -i -E -f "$patterns" >&2 || status=$?
