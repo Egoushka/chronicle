@@ -189,6 +189,30 @@ def test_no_citation_is_an_error_not_a_guess():
         ask(fake_llm([]))
 
 
+@pytest.mark.parametrize("first, rule", [
+    ('{"answer": "Slept least on 3 March.", "citations": []}', "no_citations"),
+    ('{"answer": "", "citations": ["E1"]}', "empty_answer"),
+    ('{"answer": "x", "citations": ["E999"]}', "unknown_citation"),
+    ('["E1"]', "bad_json"), ("not json", "bad_json")])
+def test_one_bad_reply_is_asked_again_and_two_refuse_with_the_rule(first, rule, caplog):
+    good = '{"answer": "Slept least on 3 March.", "citations": ["E1"]}'
+
+    def run(*answers):
+        left = list(answers)
+        return ask(lambda system, user: '{"days": []}' if "calendar days" in system else left.pop(0))
+    with caplog.at_level("WARNING"):   # the API process shows no INFO line
+        assert [c["event_id"] for c in run(first, good)["citations"]] == [1]
+    assert f"rule={rule}" in caplog.text and "3 March" not in caplog.text
+    with pytest.raises(lifeline.LifelineError) as err:
+        run(first, first)
+    assert err.value.rule == rule and err.value.status == 422
+
+
+def test_last_night_is_a_night_and_not_a_month():
+    lo, hi = lifeline.parse_window("How did I sleep last night?", None, None, NOW)
+    assert hi == NOW and timedelta(hours=12) <= hi - lo <= timedelta(hours=36)
+
+
 def test_planner_runs_once_and_only_for_structured_plus_narrative():
     calls: list[str] = []
     ask(fake_llm(["E1"], calls))

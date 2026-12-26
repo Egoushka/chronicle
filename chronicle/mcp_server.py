@@ -168,6 +168,9 @@ async def lifeline_ask(question: str, since: str | None = None,
     """
     r = await _client.post("/lifeline/ask", json={
         "question": question, "since": since, "until": until})
+    if r.status_code in (400, 404, 422):        # a refusal: the caller is told why, not only the number
+        detail = r.json().get("detail")
+        raise ValueError(detail if isinstance(detail, str) else "the question was refused")
     r.raise_for_status()
     return r.text
 

@@ -56,11 +56,14 @@ _STOP = {"what", "when", "which", "where", "about", "after", "before", "that", "
 
 
 class LifelineError(Exception):
-    """The question cannot be answered from evidence. `status` is the HTTP code."""
+    """The question cannot be answered from evidence. `status` is the HTTP code,
+    `rule` the name of the rule that refused it: it goes to the log, which never
+    gets the question, the answer or an event."""
 
-    def __init__(self, message: str, status: int = 422):
+    def __init__(self, message: str, status: int = 422, rule: str = "bad_request"):
         super().__init__(message)
         self.status = status
+        self.rule = rule
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +95,8 @@ def parse_window(question: str, since: datetime | None, until: datetime | None,
     monday = today - timedelta(days=today.weekday())
     if m := re.search(r"last (\d{1,3}) days", ql):
         return now - timedelta(days=int(m.group(1))), now
+    if "last night" in ql:      # a night belongs to two dates: noon to now
+        return at(today) - timedelta(hours=12), now
     if "yesterday" in ql:
         return at(today - timedelta(days=1)), at(today)
     if "today" in ql:
@@ -210,18 +215,34 @@ def validate(raw: dict, cands: list[dict]) -> dict:
     for tag in tags:
         m = re.fullmatch(r"E?(\d+)", str(tag).strip())
         if not m or int(m.group(1)) not in shown:
-            raise LifelineError(f"model cited {tag!r}, which was not retrieved")
+            raise LifelineError(f"model cited {tag!r}, which was not retrieved", rule="unknown_citation")
         c = shown[int(m.group(1))]
         if all(c["event_id"] != x["event_id"] for x in cited):
             cited.append(c)
     if not answer:
-        raise LifelineError("model returned no answer")
+        raise LifelineError("model returned no answer", rule="empty_answer")
     if not cited:
-        raise LifelineError("no citations: the retrieved events did not support an answer")
+        raise LifelineError("no citations: the retrieved events did not support an answer",
+                            rule="no_citations")
     return {"answer": answer,
             "citations": [{"source": c["source"], "event_id": c["event_id"],
                            "ts": c["ts"].isoformat(), "snippet": c["text"][:SNIPPET]}
                           for c in cited]}
+
+
+RETRY = ("A first reply to this was refused: it was not the JSON asked for, or it cited no listed event. "
+         "If any listed event bears on the question, answer from it and cite its tag. "
+         "If none does, say so and cite nothing.")
+
+
+def _answer(llm: Callable[[str, str], str], prompt: str, cands: list[dict]) -> dict:
+    try:
+        raw = _json(llm(ANSWER_SYSTEM, prompt))
+    except (ValueError, KeyError) as exc:
+        raise LifelineError("model reply was not valid JSON", rule="bad_json") from exc
+    if not isinstance(raw, dict):
+        raise LifelineError("model reply was not valid JSON: not an object", rule="bad_json")
+    return validate(raw, cands)
 
 
 def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
@@ -250,13 +271,16 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
         if days:
             cands = retrieve(query, chosen, lo, hi, question, days)
     if not cands:
-        raise LifelineError("no events found in that window for those sources", 404)
+        raise LifelineError("no events found in that window for those sources", 404, "no_events")
 
+    prompt = f"QUESTION: {question}\n\nEVENTS:\n{_listing(cands)}"
     try:
-        raw = _json(llm(ANSWER_SYSTEM, f"QUESTION: {question}\n\nEVENTS:\n{_listing(cands)}"))
-    except (ValueError, KeyError) as exc:
-        raise LifelineError(f"model reply was not valid JSON: {exc}") from exc
-    out = validate(raw, cands)
+        out = _answer(llm, prompt, cands)
+    except LifelineError as exc:
+        # One reply that breaks the contract is not proof that the events hold no answer: the same
+        # records gave 422 and then a cited answer (2026-12-26). The second reply meets the same rules.
+        log.warning("lifeline: first reply refused rule=%s events=%d; asking once more", exc.rule, len(cands))
+        out = _answer(llm, f"{prompt}\n\n{RETRY}", cands)
     out["window"] = [lo.isoformat(), hi.isoformat()]
     out["sources_read"] = chosen
     return out

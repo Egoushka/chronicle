@@ -52,3 +52,14 @@ def test_client_sends_the_api_bearer_when_a_token_is_set(monkeypatch):
     monkeypatch.delenv("CHRONICLE_API_TOKEN")
     importlib.reload(mcp_server)
     assert "authorization" not in mcp_server._client.headers
+
+
+def test_a_refused_question_tells_the_caller_why(monkeypatch):
+    import httpx
+    import pytest
+
+    from chronicle import mcp_server
+    monkeypatch.setattr(mcp_server, "_client", httpx.AsyncClient(base_url="http://api", transport=httpx.MockTransport(
+        lambda req: httpx.Response(404, json={"detail": "no events found in that window for those sources"}))))
+    with pytest.raises(ValueError, match="no events found"):
+        asyncio.run(mcp_server.lifeline_ask("How long did I code yesterday?"))

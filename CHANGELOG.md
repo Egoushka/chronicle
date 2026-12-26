@@ -8,6 +8,13 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Fixed
+- Lifeline asks the model once more when its first reply breaks the contract (no
+  citation, an unknown one, not JSON) before it refuses. "Last night" is a window
+  of its own instead of the last 30 days.
+- A refused question names its rule in the log, and `lifeline_ask` passes the
+  reason to the caller.
+
 ### Added
 - `scripts/enrich-batch.py`: scores a candidate enrich model on about 20 stored segments through the worker's prompt and parser, before `ENRICH_MODEL` switches to it. Prints counts only; the inputs file must be 0600 and is deleted with `--consume`. Its default model is `ovh/Mistral-Small-3.2-24B-Instruct-2506` (tier t2 in the privacy routes).
 - `scripts/sample-facts.sql`: lists current stored facts with their subject, object, confidence and source segment; `tests/test_sample_facts.py` runs it against a made-up schema when `CHRONICLE_TEST_DSN` is set.
