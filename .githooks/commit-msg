@@ -19,9 +19,9 @@ lines=$(sed "1s/^$bom//" "$terms" | grep -vE '^[[:space:]]*(#|$)') || {
 printf '%s\n' "$lines" | tr -d '\r' > "$patterns"
 
 status=0
-grep -v '^#' "$1" | grep -n -i -E -f "$patterns" >&2 || status=$?
+hits=$(grep -n -i -E -f "$patterns" "$1") || status=$?
 case "$status" in
-  0) echo "commit-msg: private terms in the commit message (lines above)." >&2; exit 1 ;;
+  0) echo "commit-msg: private terms in the commit message, line(s) $(printf '%s\n' "$hits" | cut -d: -f1 | paste -s -d ' ' -)." >&2; exit 1 ;;
   1) exit 0 ;;
   *) echo "commit-msg: grep failed ($status); is a pattern in .private-terms malformed?" >&2; exit 1 ;;
 esac
