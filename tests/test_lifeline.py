@@ -349,3 +349,130 @@ def test_empty_evidence_and_bad_json_are_errors():
         lifeline.ask("how did I sleep?", query=lambda s, p: [], llm=fake_llm(["E1"]), now=NOW)
     with pytest.raises(lifeline.LifelineError, match="JSON"):
         ask(lambda s, u: "not json")
+
+
+# --------------------------------------------------------------------------
+#  which days have records
+# --------------------------------------------------------------------------
+
+WEEK = dict(since=datetime(2026, 3, 1, 22, 0, tzinfo=UTC), until=datetime(2026, 3, 8, 22, 0, tzinfo=UTC))   # 2 to 8 March in Kyiv
+MOST = "On which days did I code the most?"
+
+
+def covered(store, q, monkeypatch, cite=True, now=NOW, **kw):
+    """-> the answer or the refusal. The store honours source and window. `cite`: a word of the record the model cites, or any."""
+    monkeypatch.setenv("LIFELINE_TZ", "Europe/Kyiv")
+    seen = []
+
+    def llm(system, user):
+        seen.append(user)
+        ids = [t.split()[0] for t in user.split("EVENTS:\n")[1].splitlines() if cite is True or str(cite) in t][:1] if cite else []
+        return json.dumps({"answer": "ok" if cite else "The events do not say.", "citations": ids})
+    try:
+        out = lifeline.ask(q, llm=llm, now=now, **(kw or WEEK), query=lambda sql, p: [
+            r for r in store.get(p[0], []) if p[1] <= r[1] < p[2]])["answer"]
+    except lifeline.LifelineError as exc:
+        out = str(exc)
+    assert all("cover" not in u for u in seen), "the model is not told, and cannot reword it"
+    return out
+
+
+def coded(*days, hour=9):
+    return {"wakapi": [(100 + d, datetime(2026, 3, d, hour, 0, tzinfo=UTC), "coded on app for 9 min ()") for d in days]}
+
+
+def test_one_day_of_seven_is_said_in_an_answer_and_in_a_refusal(monkeypatch):
+    line = "Coding records cover 1 of 7 days (2026-03-02). No record for 6."
+    assert covered(coded(2), MOST, monkeypatch) == f"ok {line}"
+    refusal = covered(coded(2), MOST, monkeypatch, cite=False)
+    assert refusal.startswith("no citations") and refusal.endswith(line)
+    assert covered({}, MOST, monkeypatch).endswith("Coding records cover 0 of 7 days. No record for 7.")
+
+
+def test_a_full_week_says_nothing_extra(monkeypatch):
+    assert covered(coded(*range(2, 9)), MOST, monkeypatch) == "ok"
+    assert "cover" not in covered(coded(*range(2, 9)), MOST, monkeypatch, cite=False)
+    # Today's records are not in yet: a week that ends now is full without them.
+    now = datetime(2026, 3, 8, 12, 0, tzinfo=UTC)
+    assert covered(coded(*range(2, 8)), "On which days this week did I code the most?", monkeypatch, now=now,
+                   since=None) == "ok"
+
+
+def test_a_day_ends_at_the_owners_midnight(monkeypatch):
+    week = coded(*range(2, 8))
+    late = (200, datetime(2026, 3, 7, 21, 59, tzinfo=UTC), "coded on app for 9 min ()")     # 23:59 on the 7th in Kyiv
+    after = (201, datetime(2026, 3, 7, 22, 1, tzinfo=UTC), "coded on app for 9 min ()")     # 00:01 on the 8th
+    assert "6 of 7 days. No record for 1 (2026-03-08)." in covered({"wakapi": week["wakapi"] + [late]}, MOST, monkeypatch)
+    assert covered({"wakapi": week["wakapi"] + [after]}, MOST, monkeypatch) == "ok"
+
+
+def ring(day, worn=True, night=True, month=3):
+    """What the oura adapter stores for a day: an unworn one has an activity row of 0 steps and no heart row."""
+    def at(h, m=0):
+        return datetime(2026, month, day, h, m, tzinfo=UTC)
+    rows = [(day * 10, at(7), "Sleep 7h12, score 81")] if worn and night else []
+    rows.append((day * 10 + 1, at(21), "Activity 88, 9,412 steps, 540 active kcal" if worn else "Activity 1, 0 steps, 0 active kcal"))
+    return rows + ([(day * 10 + 2, at(21, 1), "Heart rate avg 71, min 46, max 142 bpm")] if worn else [])
+
+
+def test_a_ring_not_worn_is_told_from_a_missing_record(monkeypatch):
+    rows = ring(2) + ring(3) + ring(4, night=False) + [r for d in range(5, 9) for r in ring(d, worn=False)]
+    assert covered({"oura": rows}, "How did I usually sleep?", monkeypatch) == (
+        "ok Sleep records cover 2 of 7 days (2026-03-02, 2026-03-03). The ring was not worn on 4. No record for 1 (2026-03-04).")
+
+
+def test_each_kind_of_record_is_counted_by_itself(monkeypatch):
+    # Every day has an oura row, and one night is missing: "how many steps" is complete, "how did I sleep" is not.
+    rows = [r for d in range(2, 9) for r in ring(d, night=d != 5)]
+    assert covered({"oura": rows}, "How many steps a day on average?", monkeypatch, cite="steps") == "ok"
+    assert covered({"oura": rows}, "How did I sleep on average?", monkeypatch).endswith("6 of 7 days. No record for 1 (2026-03-05).")
+    both = covered({"oura": rows, **coded(2, 3)}, "How did I sleep before my longest coding days?", monkeypatch)
+    assert "Sleep records cover 6 of 7" in both and "Coding records cover 2 of 7" in both
+
+
+@pytest.mark.parametrize("question", ["What was my best Oura score?", "What was my average Oura score?",
+                                      "When did I usually go to bed?", "What was my worst day?",
+                                      "Як я зазвичай спав?"])
+def test_the_kinds_an_answer_cites_are_counted_when_no_word_names_them(monkeypatch, question):
+    rows = [r for d in range(2, 9) for r in ring(d, night=d == 2)]      # the first row, which is cited, is the one night
+    assert covered({"oura": rows}, question, monkeypatch) == "ok Sleep records cover 1 of 7 days (2026-03-02). No record for 6."
+
+
+def test_a_refusal_that_names_no_kind_counts_all_of_them(monkeypatch):
+    rows = [r for d in range(2, 9) for r in ring(d, night=d == 2)]
+    out = covered({"oura": rows}, "What was my best Oura score?", monkeypatch, cite=False)
+    assert "Sleep records cover 1 of 7" in out and "Activity" not in out
+
+
+@pytest.mark.parametrize("cite", [True, False])
+def test_a_count_that_fails_keeps_the_answer_and_says_so(monkeypatch, caplog, cite):
+    def broken(*a):
+        raise TimeoutError("secret detail")
+    monkeypatch.setattr(lifeline, "coverage", broken)
+    with caplog.at_level("WARNING", logger="chronicle.lifeline"):
+        out = covered(coded(2), MOST, monkeypatch, cite=cite)
+    assert out.startswith("ok" if cite else "no citations") and out.endswith("The days with records could not be counted.")
+    assert "TimeoutError" in caplog.text and "secret detail" not in caplog.text
+
+
+def test_a_summer_day_of_the_ring_stays_its_own_day(monkeypatch):
+    # The adapter writes 21:00 UTC, which is midnight in Kyiv in July: local days would shift every activity row by one.
+    rows = [r for d in range(6, 13) for r in ring(d, month=7)]
+    assert covered({"oura": rows}, "How many steps a day on average?", monkeypatch, now=datetime(2026, 7, 20, tzinfo=UTC),
+                   since=datetime(2026, 7, 5, 21, 0, tzinfo=UTC), until=datetime(2026, 7, 12, 21, 0, tzinfo=UTC)) == "ok"
+
+
+def test_a_question_that_names_no_source_speaks_of_what_it_cites(monkeypatch):
+    out = covered(coded(2), "What was the most unusual day?", monkeypatch)
+    assert "Coding records cover 1 of 7" in out and "mail" not in out and "Sleep" not in out
+
+
+@pytest.mark.parametrize("answer, kind", [
+    ("You coded the most on 2026-03-02.", "answered_uncited"), ("Tuesday, 5 hours.", "answered_uncited"),
+    ("There is no sleep data for 2026-03-02.", "said_not_covered"), ("The events don\u2019t say.", "said_not_covered"),
+    ("Monday, 2026-03-02; the other days don't come close.", "unclear"), ("ok", "unclear")])
+def test_the_log_says_what_kind_of_reply_cited_nothing(answer, kind, caplog):
+    with pytest.raises(lifeline.LifelineError) as err, caplog.at_level("WARNING", logger="chronicle.lifeline"):
+        ask(lambda s, u: json.dumps({"answer": answer, "citations": []}))
+    assert err.value.reply == kind
+    assert f"rule=no_citations reply={kind}" in caplog.text and answer not in caplog.text and answer not in str(err.value)

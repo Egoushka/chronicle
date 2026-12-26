@@ -161,7 +161,8 @@ async def lifeline_ask(question: str, since: str | None = None,
     days last week", "what did I discuss on the day my sleep score was lowest".
     Returns {answer, citations: [{source, event_id, ts, snippet}]}; every
     citation is an event that was actually retrieved, and a question the
-    evidence cannot support is an error, not a guess. `since`/`until` are ISO
+    evidence cannot support is an error, not a guess. When days of the window
+    have no record, the answer or the error ends by saying which. `since`/`until` are ISO
     datetimes; without them the window is read from the question ("last week",
     "this month") or defaults to the last 30 days.
 

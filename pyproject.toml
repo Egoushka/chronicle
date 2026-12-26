@@ -1,6 +1,6 @@
 [project]
 name = "chronicle"
-version = "1.0.3"
+version = "1.0.4"
 description = "Personal event store and retrieval brain"
 requires-python = ">=3.11"
 dependencies = [

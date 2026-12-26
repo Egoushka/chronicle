@@ -31,6 +31,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from chronicle.covered import coverage, reply_kind
+
 log = logging.getLogger(__name__)
 
 Query = Callable[[str, tuple], list[tuple]]
@@ -63,12 +65,14 @@ _STOP = {"what", "when", "which", "where", "about", "after", "before", "that", "
 class LifelineError(Exception):
     """The question cannot be answered from evidence. `status` is the HTTP code,
     `rule` the name of the rule that refused it: it goes to the log, which never
-    gets the question, the answer or an event."""
+    gets the question, the answer or an event. `reply` is for the log too: what
+    kind of reply cited nothing (`covered.reply_kind`)."""
 
-    def __init__(self, message: str, status: int = 422, rule: str = "bad_request"):
+    def __init__(self, message: str, status: int = 422, rule: str = "bad_request", reply: str = "-"):
         super().__init__(message)
         self.status = status
         self.rule = rule
+        self.reply = reply
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +246,7 @@ def validate(raw: dict, cands: list[dict]) -> dict:
         raise LifelineError("model returned no answer", rule="empty_answer")
     if not cited:
         raise LifelineError("no citations: the retrieved events did not support an answer",
-                            rule="no_citations")
+                            rule="no_citations", reply=reply_kind(answer))
     return {"answer": answer,
             "citations": [{"source": c["source"], "event_id": c["event_id"],
                            "ts": c["ts"].isoformat(), "snippet": c["text"][:SNIPPET]}
@@ -271,15 +275,47 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     question = question.strip()
     if not question:
         raise LifelineError("empty question", 400)
+    now = now or datetime.now(timezone.utc)
     lo, hi = parse_window(question, since, until, now)
     if lo >= hi:
         raise LifelineError("empty time window", 400)
     chosen = pick_sources(question, sources)
+    # A question that names no source reads all four; only what an answer cites was used.
+    named = [s for s in chosen if sources or re.search(_HINTS[s], question.lower())]
+    last_night = not (since or until) and bool(_LAST_NIGHT.search(question))     # says itself which night it is
+
+    def covers(used: list[str], cited: list[dict] = ()) -> str:
+        if last_night:
+            return ""
+        try:
+            return coverage(query, question, used, lo, hi, now, _tz(),
+                            [c["snippet"] for c in cited if c["source"] == "oura"])
+        except Exception as exc:                            # noqa: BLE001
+            # The answer stands without the count, and says that it has none.
+            log.warning("lifeline: counting the days failed (%s)", type(exc).__name__)
+            return "The days with records could not be counted."
+
+    try:
+        out, planned = _ask(question, query, llm, lo, hi, chosen, last_night)
+    except LifelineError as exc:
+        if exc.rule in ("no_citations", "no_events") and (line := covers(named or chosen)):
+            raise LifelineError(f"{exc}. {line}", exc.status, exc.rule, exc.reply) from None
+        raise
+    used = named or [s for s in chosen if any(c["source"] == s for c in out["citations"])]
+    # The planner read chat and mail for a few days on purpose: the rest of the window is no gap.
+    if line := covers([s for s in used if not (planned and s in NARRATIVE)], out["citations"]):
+        out["answer"] = f"{out['answer']} {line}"       # written here, not by the model
+    return out
+
+
+def _ask(question: str, query: Query, llm: Callable[[str, str], str], lo: datetime, hi: datetime,
+         chosen: list[str], last_night: bool) -> tuple[dict, bool]:
+    """-> (the answer, whether the planner narrowed the days)."""
     log.info("lifeline: sources=%s window=%s..%s", chosen, lo.date(), hi.date())
 
     cands = retrieve(query, chosen, lo, hi, question)
     note, read_from = "", lo     # read_from: the reported window start; lo keeps deciding what is read
-    if not (since or until) and _LAST_NIGHT.search(question):
+    if last_night:
         cands = _night_only(cands)
         about_sleep = chosen == ["oura"] or ("oura" in chosen and _SLEEP.search(question))
         if about_sleep and all(c["source"] != "oura" for c in cands):
@@ -314,13 +350,14 @@ def ask(question: str, *, query: Query, llm: Callable[[str, str], str],
     except LifelineError as exc:
         # One reply that breaks the contract is not proof that the events hold no answer: the same
         # records gave 422 and then a cited answer (2026-12-26). The second reply meets the same rules.
-        log.warning("lifeline: first reply refused rule=%s events=%d; asking once more", exc.rule, len(cands))
+        log.warning("lifeline: first reply refused rule=%s reply=%s events=%d; asking once more",
+                    exc.rule, exc.reply, len(cands))
     if out is None:             # outside the except: a failing second call must not chain the first
         out = _answer(llm, f"{prompt}\n\n{RETRY}", cands)
     out["answer"] = note + out["answer"]     # written here, not by the model: which night this is
     out["window"] = [read_from.isoformat(), hi.isoformat()]
     out["sources_read"] = chosen
-    return out
+    return out, bool(days)
 
 
 def llm_from_env() -> Callable[[str, str], str] | None:
