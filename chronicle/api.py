@@ -416,7 +416,7 @@ def lifeline_ask(req: LifelineReq):
         return lifeline_mod.ask(req.question, query=q, llm=llm,
                                 since=req.since, until=req.until)
     except lifeline_mod.LifelineError as exc:
-        log.warning("lifeline: refused status=%d rule=%s", exc.status, exc.rule)
+        log.warning("lifeline: refused status=%d rule=%s reply=%s", exc.status, exc.rule, exc.reply)
         raise HTTPException(exc.status, str(exc)) from exc
     except Exception as exc:                                # noqa: BLE001
         log.exception("lifeline failed")
