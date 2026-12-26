@@ -189,6 +189,129 @@ def test_no_citation_is_an_error_not_a_guess():
         ask(fake_llm([]))
 
 
+@pytest.mark.parametrize("first, rule", [
+    ('{"answer": "Slept least on 3 March.", "citations": []}', "no_citations"),
+    ('{"answer": "", "citations": ["E1"]}', "empty_answer"),
+    ('{"answer": "x", "citations": ["E999"]}', "unknown_citation"),
+    ('["E1"]', "bad_json"), ("not json", "bad_json")])
+def test_one_bad_reply_is_asked_again_and_two_refuse_with_the_rule(first, rule, caplog):
+    good = '{"answer": "Slept least on 3 March.", "citations": ["E1"]}'
+
+    def run(*answers):
+        left = list(answers)
+        return ask(lambda system, user: '{"days": []}' if "calendar days" in system else left.pop(0))
+    with caplog.at_level("WARNING"):   # the API process shows no INFO line
+        assert [c["event_id"] for c in run(first, good)["citations"]] == [1]
+    assert f"rule={rule}" in caplog.text and "3 March" not in caplog.text
+    with pytest.raises(lifeline.LifelineError) as err:
+        run(first, first)
+    assert err.value.rule == rule and err.value.status == 422
+
+
+def test_last_night_is_a_night_and_not_a_month():
+    lo, hi = lifeline.parse_window("How did I sleep last night?", None, None, NOW)
+    assert hi == NOW and timedelta(hours=12) <= hi - lo <= timedelta(hours=36)
+
+
+def night(rows, q="How did I sleep last night?", **kw):
+    seen: list[str] = []
+
+    def llm(system, user):
+        seen.append(user)
+        return json.dumps({"answer": "ok", "citations": [f"E{rows[-1][0]}"]})
+
+    def query(sql, params):     # honours the window, as the store does
+        return [r for r in rows if params[0] == "oura" and params[1] <= r[1] < params[2]]
+    return lifeline.ask(q, query=query, llm=llm, now=NOW, **kw), seen
+
+
+DAY_BEFORE = [(10, datetime(2026, 3, 9, 7, 0, tzinfo=UTC), "Sleep 4h00, score 50"),
+              (11, datetime(2026, 3, 9, 21, 0, tzinfo=UTC), "Activity 88, 9,412 steps")]
+
+
+def test_last_night_answers_from_the_newest_stored_night_and_names_it():
+    # What the oura adapter has stored at NOW: every day before today, never today's.
+    older = (9, datetime(2026, 3, 8, 7, 0, tzinfo=UTC), "Sleep 9h00, score 95")
+    out, seen = night([older, *DAY_BEFORE[::-1]])
+    assert [c["event_id"] for c in out["citations"]] == [10]
+    assert out["answer"] == ("Last night's sleep is not stored yet; "
+                             "the newest stored night ended on 2026-03-09. ok")
+    assert out["window"][0] == DAY_BEFORE[0][1].isoformat(), "the window covers what is cited"
+    assert "NOTE: Last night's sleep is not stored yet" in seen[0], "or the model refuses an older night"
+    assert "E9 " not in seen[0] and "E11 " not in seen[0], "one night, and no whole-day row"
+
+
+def test_last_night_uses_its_own_row_when_it_is_stored():
+    out, seen = night([*DAY_BEFORE, (12, datetime(2026, 3, 10, 7, 0, tzinfo=UTC), "Sleep 7h12, score 81")])
+    assert out["answer"] == "ok" and "E10 " not in seen[0]
+
+
+def test_last_night_with_an_old_newest_night_keeps_last_nights_chat():
+    store = {"oura": [(30, datetime(2026, 3, 6, 7, 0, tzinfo=UTC), "Sleep 6h00, score 70"),
+                      (31, datetime(2026, 3, 8, 21, 0, tzinfo=UTC), "Activity 88, 9,412 steps")],
+             "telegram": [(32, datetime(2026, 3, 7, 20, 0, tzinfo=UTC), "an older chat"),
+                          (33, datetime(2026, 3, 9, 20, 0, tzinfo=UTC), "last night's chat")]}
+    calls, seen = [], []
+
+    def llm(system, user):
+        seen.append(user)
+        return fake_llm(["E30", "E33"], calls)(system, user)
+    out = lifeline.ask("How did I sleep last night and what did we chat about?", now=NOW, llm=llm,
+                       query=lambda sql, p: [r for r in store.get(p[0], []) if p[1] <= r[1] < p[2]])
+    assert len(calls) == 1, "no planner: one night is already the narrow window"
+    assert [c["event_id"] for c in out["citations"]] == [30, 33]
+    assert "E31 " not in seen[0] and "E32 " not in seen[0]
+    assert "ended on 2026-03-06" in out["answer"]
+
+
+@pytest.mark.parametrize("q, about", [("What was the most interesting chat last night?", False),
+                                      ("Which restaurant did we discuss last night?", False),
+                                      ("Did I chat before I slept last night?", True)])
+def test_the_sleep_note_needs_a_sleep_word(q, about):
+    rows = {"telegram": [(20, datetime(2026, 3, 9, 20, 0, tzinfo=UTC), "a chat")], "oura": DAY_BEFORE}
+    out = lifeline.ask(q, now=NOW, llm=fake_llm(["E20"]), sources=["oura", "telegram"],
+                       query=lambda sql, p: [r for r in rows[p[0]] if p[1] <= r[1] < p[2]])
+    assert out["answer"].startswith("Last night's sleep") is about
+
+
+def test_last_night_about_something_else_says_nothing_of_sleep():
+    row = (20, datetime(2026, 3, 9, 20, 0, tzinfo=UTC), "we talked about the move")
+    out = lifeline.ask("What happened last night?", now=NOW, llm=fake_llm(["E20"]),
+                       query=lambda sql, p: [r for r in ([row] if p[0] == "telegram" else DAY_BEFORE)
+                                             if p[0] in ("telegram", "oura") and p[1] <= r[1] < p[2]])
+    assert out["answer"] == "Slept least on 3 March."
+
+
+def test_last_night_with_no_stored_night_asks_no_model():
+    with pytest.raises(lifeline.LifelineError, match="no night stored") as err:
+        night(DAY_BEFORE[1:])
+    assert err.value.status == 404
+
+
+@pytest.mark.parametrize("q", ["How were my last nights?", "sleep in the last 5 days"])
+def test_other_wordings_are_not_last_night(q):
+    lo, hi = lifeline.parse_window(q, None, None, NOW)
+    assert hi - lo >= timedelta(days=5)
+
+
+@pytest.mark.parametrize("second", [RuntimeError("down"), '{"answer": "x", "citations": 5}'])
+def test_no_model_text_in_an_error_or_its_chain(second, caplog):
+    import traceback
+    left = ['{"answer": "x", "citations": ["MARKER"]}', second]
+
+    def llm(system, user):
+        if "calendar days" in system:
+            return '{"days": ["MARKER"]}'
+        reply = left.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    with caplog.at_level("INFO"), pytest.raises(Exception) as err:
+        ask(llm)
+    assert not left
+    assert "MARKER" not in "".join(traceback.format_exception(err.value)) + caplog.text
+
+
 def test_planner_runs_once_and_only_for_structured_plus_narrative():
     calls: list[str] = []
     ask(fake_llm(["E1"], calls))

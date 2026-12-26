@@ -18,6 +18,7 @@ import os
 
 import httpx
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 log = logging.getLogger(__name__)
 API = os.environ.get("CHRONICLE_API_URL", "http://chronicle-api:8030")
@@ -168,6 +169,9 @@ async def lifeline_ask(question: str, since: str | None = None,
     """
     r = await _client.post("/lifeline/ask", json={
         "question": question, "since": since, "until": until})
+    if r.status_code in (400, 404, 422):        # a refusal: only a ToolError's text reaches the caller
+        detail = r.json().get("detail")
+        raise ToolError(detail if isinstance(detail, str) else "the question was refused")
     r.raise_for_status()
     return r.text
 
