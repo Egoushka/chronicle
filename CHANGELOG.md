@@ -8,6 +8,8 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-26
+
 ### Fixed
 - Lifeline asks the model once more when its first reply breaks the contract (no
   citation, an unknown one, not JSON) before it refuses. "Last night" is a window
