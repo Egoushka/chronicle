@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.svg">
-  <img alt="chronicle: Self-hosted memory for one person's chat archive and activity streams, indexed by conversation instead of by message and served to AI assistants over MCP." src=".github/readme/banner-light.svg" width="100%">
+  <source media="(max-width: 600px)" srcset=".github/readme/welcome-phone.svg">
+  <img alt="Chat messages as stars in an evening sky. One message says almost nothing. The silences between them split the sky into two constellations: five messages about a flat form a house, and six hours later five about signing form a key. A person at a telescope asks when they first mentioned the flat." src=".github/readme/welcome.svg" width="100%">
 </picture>
 
 <p>
