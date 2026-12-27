@@ -7,7 +7,7 @@ point of both.
 
 import pytest
 
-from chronicle.redact import redact, redact_obj
+from chronicle.scrub import redact, redact_obj
 
 ALNUM = "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6kL9"
 TOKENS = {

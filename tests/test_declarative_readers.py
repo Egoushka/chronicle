@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 import golden_snapshot as G
-from chronicle import declared, defs, readers
+from chronicle import defs, readers, sources
 from chronicle.defs import DefError
 from chronicle.rollup import derive_gap, rollup
 
@@ -33,16 +33,16 @@ def dirs(tmp_path, monkeypatch):
     monkeypatch.setenv("CHRONICLE_SOURCES_DIR", str(d["sources"]))
     monkeypatch.setenv("CHRONICLE_SIGNALS_DIR", str(d["signals"]))
     monkeypatch.setenv("CHRONICLE_PLUGINS_DIR", str(d["plugins"]))
-    declared.reset()
+    sources.reset()
     yield d
-    declared.reset()
+    sources.reset()
 
 
 def define(dirs, name: str, body: str):
     (dirs["sources"] / f"{name}.toml").write_text(textwrap.dedent(body).lstrip(), encoding="utf-8")
-    reg = declared.load()
+    reg = sources.load()
     assert not reg.errors, reg.errors
-    return declared.build(name)
+    return sources.build(name)
 
 
 # ---------------------------------------------------------------------------
@@ -77,10 +77,10 @@ def test_jsonl_missing_path_env_is_named(dirs, monkeypatch):
     (dirs["sources"] / "x.toml").write_text(
         'reader = "jsonl"\npath_env = "CHRONICLE_TEST_LOGS"\n[map]\nts = "{at}"\nsource_id = "{id}"\n',
         encoding="utf-8")
-    declared.load()
-    got = declared.problems()
+    sources.load()
+    got = sources.problems()
     assert [e.field for e in got] == ["path_env"] and got[0].file.endswith("x.toml")
-    assert declared.build("x") is None
+    assert sources.build("x") is None
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def test_http_json_rejects_a_fixed_number_in_params(dirs):
     (dirs["sources"] / "api.toml").write_text(
         'reader = "http-json"\nurl = "https://x.example/a"\n[params]\nlimit = 100\n'
         '[map]\nts = "{a}"\nsource_id = "{b}"\n', encoding="utf-8")
-    errs = declared.load().errors
+    errs = sources.load().errors
     assert errs and errs[0].field == "params" or "limit" in errs[0].message or errs[0].field.startswith("params")
 
 
@@ -209,7 +209,7 @@ def test_a_connection_value_written_into_the_file_is_refused(dirs):
     (dirs["sources"] / "db.toml").write_text(
         'reader = "postgres"\ndsn_env = "postgres://user:pw@host/db"\nquery = "SELECT 1"\n'
         '[map]\nts = "{a}"\nsource_id = "{b}"\n', encoding="utf-8")
-    errs = declared.load().errors
+    errs = sources.load().errors
     assert errs and errs[0].field == "dsn_env"
 
 
@@ -277,7 +277,7 @@ def test_a_numeric_gap_is_refused(dirs):
     (dirs["sources"] / "b.toml").write_text(
         'reader = "jsonl"\npath = "/tmp"\nrollup = { gap = "30m" }\n[map]\nts = "{a}"\nsource_id = "{b}"\n',
         encoding="utf-8")
-    errs = declared.load().errors
+    errs = sources.load().errors
     assert errs and errs[0].field == "rollup.gap"
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import golden_snapshot as G
-from chronicle import declared, defs, doctor, signal_defs
+from chronicle import defs, doctor, signal_defs, sources
 from chronicle import signals as S
 from chronicle.adapters import ADAPTERS
 from chronicle.adapters.mail import MailAdapter
@@ -34,9 +34,9 @@ def dirs(tmp_path, monkeypatch):
     monkeypatch.setenv("CHRONICLE_SOURCES_DIR", str(d["sources"]))
     monkeypatch.setenv("CHRONICLE_SIGNALS_DIR", str(d["signals"]))
     monkeypatch.setenv("CHRONICLE_PLUGINS_DIR", str(d["plugins"]))
-    declared.reset()
+    sources.reset()
     yield d
-    declared.reset()
+    sources.reset()
 
 
 def put(path: Path, text: str) -> Path:
@@ -65,11 +65,11 @@ def test_a_maildir_definition_equals_the_mail_adapter(tmp_path, dirs):
     root = tmp_path / "mail"
     G.write_mail(root)
     put(dirs["sources"] / "inbox.toml", MAILDIR_DEF.format(root=root, extra=""))
-    reg = declared.load()
+    reg = sources.load()
     assert not reg.errors, reg.errors
     assert "inbox" in ADAPTERS and BY_SOURCE["inbox"].tier == 3
 
-    got = [G.event_dict(e) for e in declared.build("inbox").fetch(since=SINCE)]
+    got = [G.event_dict(e) for e in sources.build("inbox").fetch(since=SINCE)]
     want = [G.event_dict(e) for e in MailAdapter(root).fetch(since=SINCE)]
     assert got and {e["source"] for e in got} == {"inbox"}
     for e in got:
@@ -83,8 +83,8 @@ def test_a_definition_fields_are_the_mail_knobs(tmp_path, dirs):
     G.write_mail(root)
     extra = 'exclude_senders = ["deals@"]\nsent_folders = []\nfolders = ["INBOX"]'
     put(dirs["sources"] / "inbox.toml", MAILDIR_DEF.format(root=root, extra=extra))
-    declared.load()
-    events = list(declared.build("inbox").fetch(since=SINCE))
+    sources.load()
+    events = list(sources.build("inbox").fetch(since=SINCE))
     assert events and all(e.kind == "message" for e in events)
     assert not any("deals@" in e.actor for e in events)
     full = list(MailAdapter(root, sent_folders=()).fetch(since=SINCE))
@@ -92,7 +92,7 @@ def test_a_definition_fields_are_the_mail_knobs(tmp_path, dirs):
 
 
 def test_a_the_shipped_mail_definition_is_the_mail_policy():
-    declared.load()
+    sources.load()
     p = BY_SOURCE["mail"]
     assert p.tier.name == "ARTIFACT" and p.bank == "personal" and "sent folders" in p.why
     assert ADAPTERS["mail"] is MailAdapter
@@ -103,7 +103,7 @@ def test_a_mail_env_variables_still_configure_the_shipped_definition(tmp_path, m
     G.write_mail(root)
     monkeypatch.setenv("MAIL_MAILDIR", str(root))
     monkeypatch.setenv("MAIL_EXCLUDE_SENDERS", "ann@")
-    declared.load()
+    sources.load()
     ad = doctor.build("mail")
     events = list(ad.fetch(since=SINCE))
     assert events and not any("ann@" in e.actor for e in events if e.kind == "message")
@@ -149,8 +149,8 @@ def test_b_sqlite_source_in_toml_ingests_and_resumes_without_duplicates(tmp_path
     db = tmp_path / "notes.db"
     con = _notes_db(db)
     put(dirs["sources"] / "notes.toml", NOTES_DEF.format(db=db))
-    assert not declared.load().errors
-    ad = declared.build("notes")
+    assert not sources.load().errors
+    ad = sources.build("notes")
 
     first = list(ad.fetch())
     assert [e.source_id for e in first] == ["1", "2", "3"]
@@ -194,8 +194,8 @@ def test_b_the_reader_binds_since_in_the_columns_own_format(tmp_path, dirs, stor
         text = "{{body}}"
         thread_key = "t"
         """)
-    assert not declared.load().errors
-    ad = declared.build("t")
+    assert not sources.load().errors
+    ad = sources.build("t")
     assert [e.source_id for e in ad.fetch(since=datetime(2026, 3, 1, 9, tzinfo=UTC))] == ["2", "3"]
     assert [e.source_id for e in ad.fetch(since=datetime(2026, 3, 2, 10, tzinfo=UTC))] == ["3"]
 
@@ -227,8 +227,8 @@ def test_b_rollup_is_declared_and_closes_spans_at_a_derived_gap(tmp_path, dirs):
         kind = "session"
         text = "{{count}} beats on {{group}}"
         """)
-    assert not declared.load().errors
-    ad = declared.build("beats")
+    assert not sources.load().errors
+    ad = sources.build("beats")
     spans = list(ad.fetch(until=t0 + timedelta(days=30)))
     assert len(spans) == 3, [(e.ts, e.watermark_ts) for e in spans]
     assert all(e.watermark_ts > e.ts for e in spans), "fact 5: the watermark is the span end"
@@ -397,22 +397,22 @@ class Weather(Adapter):
 
 def test_f_a_drop_in_plugin_is_listed_by_doctor_and_ingests(dirs, capsys):
     put(dirs["plugins"] / "weather.py", PLUGIN)
-    reg = declared.load()
+    reg = sources.load()
     assert not reg.errors and "weather" in reg.plugins
     assert "weather" in ADAPTERS and BY_SOURCE["weather"].tier.name == "AMBIENT"
-    assert [e.source_id for e in declared.build("weather").fetch()] == ["d1", "d2"]
+    assert [e.source_id for e in sources.build("weather").fetch()] == ["d1", "d2"]
 
     assert doctor.main(["--tier", "4"]) == 0
     out = capsys.readouterr().out
     assert "weather" in out and "plugin" in out
-    declared.load()                          # loading twice must not raise "duplicate adapter"
+    sources.load()                          # loading twice must not raise "duplicate adapter"
     assert "weather" in ADAPTERS
 
 
 def test_f_a_broken_plugin_is_reported_and_does_not_stop_the_others(dirs, capsys):
     put(dirs["plugins"] / "a_broken.py", "raise RuntimeError('nope')\n")
     put(dirs["plugins"] / "weather.py", PLUGIN)
-    reg = declared.load()
+    reg = sources.load()
     assert "weather" in ADAPTERS
     assert any(e.file.endswith("a_broken.py") for e in reg.errors)
     assert doctor.main(["--tier", "4"]) != 0
@@ -434,14 +434,14 @@ def test_g_discover_writes_starter_files_that_validate(tmp_path, dirs, capsys):
     assert code == 0, out
     written = sorted(p.name for p in dirs["sources"].glob("*.toml"))
     assert len(written) == 2, written
-    assert not declared.load().errors
-    names = set(declared.load().sources)
+    assert not sources.load().errors
+    names = set(sources.load().sources)
     assert any(n.startswith("maildir-") or n == "mail-2" or "mail" in n for n in names)
     for f in written:
         assert f in out
     # the sqlite starter works as written
-    sqlite_def = next(s for s in declared.load().sources.values() if s.reader == "sqlite")
-    events = list(declared.build(sqlite_def.name).fetch())
+    sqlite_def = next(s for s in sources.load().sources.values() if s.reader == "sqlite")
+    events = list(sources.build(sqlite_def.name).fetch())
     assert [e.text for e in events] and all(e.thread_key for e in events)
     assert doctor.main(["--tier", "4"]) == 0, capsys.readouterr().out
 
