@@ -38,6 +38,7 @@ from typing import Any
 
 from .adapters import ADAPTERS, Density
 from .adapters.nytka import chronicle_index
+from . import sources
 from .sources import BY_SOURCE, Tier, conflicts, enabled
 
 log = logging.getLogger(__name__)
@@ -100,11 +101,10 @@ def build(source: str):
     subset of sources. It is only a failure if a source is configured and
     then does not work.
     """
-    from . import declared
-    if declared.is_declared(source):
+    if sources.is_declared(source):
         # a definition file or a plugin: its connection values come from the environment
         # variables the file names, so there is nothing to look up here
-        return declared.build(source)
+        return sources.build(source)
     cls = ADAPTERS.get(source)
     if cls is None:
         return None
@@ -206,9 +206,8 @@ def build(source: str):
 # ---------------------------------------------------------------------------
 
 def check_source(source: str) -> Check:
-    from . import declared
     chk = _check_source(source)
-    reg = declared.ensure_loaded()
+    reg = sources.ensure_loaded()
     if source in reg.plugins:
         chk.origin = "plugin"
     elif source in reg.sources and not reg.sources[source].shipped:
@@ -217,7 +216,6 @@ def check_source(source: str) -> Check:
 
 
 def _check_source(source: str) -> Check:
-    from . import declared
     policy = BY_SOURCE[source]
     cls = ADAPTERS.get(source)
 
@@ -230,8 +228,8 @@ def _check_source(source: str) -> Check:
         return Check(source, FAIL, f"could not construct: {type(exc).__name__}: {exc}",
                      hint="check the DSN format in .env")
 
-    if ad is None and declared.is_declared(source):
-        reg = declared.ensure_loaded()
+    if ad is None and sources.is_declared(source):
+        reg = sources.ensure_loaded()
         unset = reg.sources[source].impl.unset_env() if source in reg.sources else []
         return Check(source, SKIP, "not configured",
                      hint="set " + ", ".join(v for _, v in unset) if unset else None)
@@ -409,14 +407,13 @@ def _diagnose(source: str, exc: Exception) -> str:
 def definition_errors() -> list[str]:
     """Every source definition, plugin and signal definition that does not validate, each
     as `<file>: <field>: <message>` so a user can go straight to the line."""
-    from . import declared, signal_defs
-    errs = [*declared.problems(), *signal_defs.load().errors]
+    from . import signal_defs
+    errs = [*sources.problems(), *signal_defs.load().errors]
     return [str(e) for e in errs]
 
 
 def run(max_tier: Tier = Tier.CORE) -> Report:
-    from . import declared
-    declared.load()                     # a fresh read: doctor is the place a new file is first seen
+    sources.load()                      # a fresh read: doctor is the place a new file is first seen
     rep = Report()
     rep.definition_errors = definition_errors()
     policies = enabled(max_tier)
@@ -482,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _discover(root: Path) -> int:
-    from . import declared, defs
+    from . import defs
     from .discover import discover
     into = defs.sources_dir()
     written, notes = discover(root, into)
@@ -493,7 +490,7 @@ def _discover(root: Path) -> int:
         print(f"  · {n}")
     if not written and not notes:
         print("  nothing recognised (looked for Maildir trees and SQLite databases)")
-    declared.load()
+    sources.load()
     bad = definition_errors()
     for msg in bad:
         print(f"  ✗ DEFINITION  {msg}")

@@ -8,6 +8,12 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Changed
+- No import cycles: the source registry is in `chronicle.sources`, the redaction patterns in
+  `chronicle.scrub`, and `chronicle.adapters.builtin` registers the built-in adapters. Importing
+  `chronicle.adapters` alone no longer registers them; plugins keep importing
+  `chronicle.adapters.base`.
+
 ## [1.0.4] - 2026-12-26
 
 ### Fixed

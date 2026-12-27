@@ -8,7 +8,7 @@ bitten a self-hosted tool before:
   * a field the schema does not know (a typo, or a knob that does not exist);
   * a literal secret: credentials are only ever the NAME of an environment variable
     (`dsn_env = "X"`), never a value, and anything that looks like a credential in
-    any string of the file is an error (the same patterns `chronicle.redact` uses);
+    any string of the file is an error (the same patterns `chronicle.scrub` holds);
   * in a signal, a number: a cut-off written into a file is a guess frozen at the
     day it was typed. The yardstick is his own history, derived at run time.
 
@@ -28,6 +28,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from .scrub import redact
 
 DEFAULT_SOURCES_DIR = "/etc/chronicle/sources.d"
 DEFAULT_SIGNALS_DIR = "/etc/chronicle/signals.d"
@@ -102,7 +104,6 @@ def walk_strings(node: Any, path: str = "") -> Iterable[tuple[str, str, str]]:
 
 
 def check_no_literal_secrets(file: Path, data: dict) -> None:
-    from .redact import redact
     for path, key, value in walk_strings(data):
         last = path.split(".")[-1].split("[")[0]
         if _SECRET_KEY.search(last) and last not in _NOT_SECRET and not last.endswith("_env") and value.strip():

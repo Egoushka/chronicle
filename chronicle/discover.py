@@ -21,7 +21,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import defs
+from . import defs, sources
 
 _SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".db3"}
@@ -195,9 +195,8 @@ def _q(s: str) -> str:
 
 def _defined_paths() -> set[str]:
     """Every path an existing definition (shipped or the user's) already reads, resolved."""
-    from . import declared
     out: set[str] = set()
-    for d in declared.ensure_loaded().sources.values():
+    for d in sources.ensure_loaded().sources.values():
         for key in ("path",):
             v = d.table.get(key)
             if v:
@@ -210,14 +209,13 @@ def _defined_paths() -> set[str]:
 
 def discover(root: Path, into: Path | None = None) -> tuple[list[Path], list[str]]:
     """Returns (files written, notes). Never overwrites; skips what is already defined."""
-    from . import declared
     into = into or defs.sources_dir()
     notes: list[str] = []
     if not root.is_dir():
         return [], [f"{root} is not a directory"]
-    declared.load()
+    sources.load()
     known = _defined_paths()
-    names = set(declared.ensure_loaded().sources)
+    names = set(sources.ensure_loaded().sources)
     found: list[tuple[Starter, str]] = []
     for md in find_maildirs(root):
         found.append((maildir_starter(md), str(md.resolve())))

@@ -32,6 +32,8 @@ import sys
 from datetime import datetime
 from typing import Iterable, Iterator
 
+from .scrub import redact, redact_obj
+
 log = logging.getLogger("chronicle.worker")
 
 BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "500"))
@@ -218,8 +220,6 @@ def _write_events(conn, batch) -> list[str]:
     the overlap window rewrites it and its segment like any other edit.
     """
     import json
-
-    from .redact import redact, redact_obj
 
     changed: list[str] = []
     with conn.cursor() as cur:

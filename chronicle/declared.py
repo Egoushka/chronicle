@@ -16,6 +16,9 @@ template over a field the reader does not give is a `DefError` naming the file a
 field, which `python -m chronicle.doctor` prints and exits non-zero on. Connection values
 are only ever the NAME of an environment variable (`dsn_env`, `token_env`, `path_env`).
 
+This module parses a definition and builds its adapter; the registry that finds and loads them
+is in `chronicle.sources`.
+
 The shipped definitions (`chronicle/defaults/sources.d/`, today the mail one) load first; a
 file in the sources directory with the same `name` replaces it, and one holding only
 `name` and `enabled = false` switches it off. A plugin is a `.py` file that registers an
@@ -24,10 +27,8 @@ file in the sources directory with the same `name` replaces it, and one holding 
 
 from __future__ import annotations
 
-import importlib.util
 import logging
 import re
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
@@ -36,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from . import defs, readers
-from .adapters.base import ADAPTERS, Adapter, Density, SourceEvent, coerce_ts
+from .adapters.base import Adapter, Density, SourceEvent, coerce_ts
 from .defs import DefError
 from .rollup import rollup as run_rollup
 from .rollup import span_record
@@ -80,13 +81,6 @@ class SourceDef:
     drop: list[str] = field(default_factory=list)
     rollup: dict | None = None
     shipped: bool = False
-
-
-@dataclass
-class Registry:
-    sources: dict[str, SourceDef] = field(default_factory=dict)
-    plugins: dict[str, str] = field(default_factory=dict)     # source name -> plugin file
-    errors: list[DefError] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -386,58 +380,10 @@ def with_options(d: SourceDef, **options: Any) -> SourceDef:
 
 
 # ---------------------------------------------------------------------------
-#  The registry: shipped definitions, the user's, plugins
+#  Shipped definitions
 # ---------------------------------------------------------------------------
 
 _shipped_defs: dict[str, SourceDef] | None = None
-_cache: Registry | None = None
-#: what this module added to the global tables, so `reset` can put them back exactly
-_added_adapters: set[str] = set()
-_added_policies: set[str] = set()
-_replaced_policies: dict[str, Any] = {}
-_permanent: set[str] = set()
-
-
-def _sources():
-    from . import sources
-    return sources
-
-
-def _policy_of(d: SourceDef):
-    s = _sources()
-    return s.SourcePolicy(d.name, d.density, s.Tier(d.tier), d.bank, d.why, d.caution)
-
-
-def _put_policy(policy, permanent: bool = False) -> None:
-    s = _sources()
-    old = s.BY_SOURCE.get(policy.source)
-    if old is not None:
-        if old == policy:
-            return
-        i = s.POLICIES.index(old)
-        s.POLICIES[i] = policy
-        if not permanent and policy.source not in _permanent:
-            _replaced_policies.setdefault(policy.source, old)
-    else:
-        at = max((i + 1 for i, p in enumerate(s.POLICIES) if p.tier <= policy.tier), default=0)
-        s.POLICIES.insert(at, policy)
-        if not permanent:
-            _added_policies.add(policy.source)
-    s.BY_SOURCE[policy.source] = policy
-    if permanent:
-        _permanent.add(policy.source)
-
-
-def _class_for(d: SourceDef) -> type[Adapter]:
-    cls = ADAPTERS.get(d.name)
-    if cls is not None:
-        return cls
-    cls = type(f"Declared_{d.name.replace('-', '_')}", (DeclaredAdapter,),
-               {"source": d.name, "density": d.density, "show_sample": d.show_sample,
-                "__module__": __name__})
-    ADAPTERS[d.name] = cls
-    _added_adapters.add(d.name)
-    return cls
 
 
 def shipped_definitions() -> dict[str, SourceDef]:
@@ -449,139 +395,3 @@ def shipped_definitions() -> dict[str, SourceDef]:
             found[d.name] = d
         _shipped_defs = found
     return _shipped_defs
-
-
-def install_shipped() -> None:
-    """Called once from `chronicle.sources`: the shipped definitions' policies, permanently."""
-    for d in shipped_definitions().values():
-        _put_policy(_policy_of(d), permanent=True)
-        if d.name not in ADAPTERS:
-            _class_for(d)
-            _added_adapters.discard(d.name)
-
-
-def reset() -> None:
-    """Forget everything `load` added; the shipped definitions stay."""
-    global _cache
-    s = _sources()
-    for name in _added_adapters:
-        ADAPTERS.pop(name, None)
-    for name in _added_policies:
-        p = s.BY_SOURCE.pop(name, None)
-        if p in s.POLICIES:
-            s.POLICIES.remove(p)
-    for name, old in _replaced_policies.items():
-        cur = s.BY_SOURCE.get(name)
-        if cur in s.POLICIES:
-            s.POLICIES[s.POLICIES.index(cur)] = old
-        s.BY_SOURCE[name] = old
-    _added_adapters.clear()
-    _added_policies.clear()
-    _replaced_policies.clear()
-    _cache = None
-
-
-def _load_plugins(reg: Registry) -> None:
-    pdir = defs.plugins_dir()
-    try:
-        files = sorted(p for p in pdir.glob("*.py") if p.is_file() and not p.name.startswith("_"))
-    except OSError:
-        files = []
-    for f in files:
-        before = set(ADAPTERS)
-        mod = f"chronicle_plugin_{f.stem}"
-        try:
-            spec = importlib.util.spec_from_file_location(mod, f)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[mod] = module
-            spec.loader.exec_module(module)
-        except BaseException as exc:                      # noqa: BLE001 (a plugin must not stop the rest)
-            for name in set(ADAPTERS) - before:
-                ADAPTERS.pop(name, None)
-            sys.modules.pop(mod, None)
-            if isinstance(exc, (KeyboardInterrupt, SystemExit)) and not isinstance(exc, SystemExit):
-                raise
-            reg.errors.append(DefError(f, "(file)", f"{type(exc).__name__}: {exc}"))
-            continue
-        s = _sources()
-        for name in sorted(set(ADAPTERS) - before):
-            cls = ADAPTERS[name]
-            _added_adapters.add(name)
-            reg.plugins[name] = str(f)
-            _put_policy(s.SourcePolicy(
-                name, cls.density, s.Tier(getattr(cls, "tier", 4)), getattr(cls, "bank", None),
-                getattr(cls, "why", f"plugin {f.name}"), getattr(cls, "caution", None)))
-
-
-def load() -> Registry:
-    """Read every definition and plugin afresh. Errors are collected, never raised: one bad
-    file must not take the other sources down (rule 2)."""
-    global _cache
-    reset()
-    install_shipped()
-    reg = Registry(sources=dict(shipped_definitions()))
-    for f in defs.toml_files(defs.sources_dir()):
-        try:
-            data = defs.read_toml(f)
-            if set(data) <= {"name", "enabled"} and "enabled" in data:
-                name = defs.expect(f, data, "name", str, default=f.stem)
-                if not defs.expect(f, data, "enabled", bool, required=True):
-                    reg.sources.pop(name, None)
-                elif name not in reg.sources:
-                    raise DefError(f, "name", f"there is no source {name!r} to switch on")
-                continue
-            d = parse(f, data)
-            if d.name in reg.sources and not reg.sources[d.name].shipped:
-                raise DefError(f, "name", f"{d.name!r} is already defined in {reg.sources[d.name].file}")
-            if d.name in ADAPTERS and d.name not in reg.sources:
-                raise DefError(f, "name", f"{d.name!r} is a built-in adapter; pick another name")
-            if d.name in ADAPTERS and not issubclass(ADAPTERS[d.name], DeclaredAdapter):
-                raise DefError(f, "name", f"{d.name!r} is a built-in adapter; pick another name")
-            _class_for(d)
-            _put_policy(_policy_of(d))
-            reg.sources[d.name] = d
-        except DefError as exc:
-            reg.errors.append(exc)
-    _load_plugins(reg)
-    _cache = reg
-    return reg
-
-
-def ensure_loaded() -> Registry:
-    return _cache if _cache is not None else load()
-
-
-def is_declared(name: str) -> bool:
-    reg = ensure_loaded()
-    return name in reg.sources or name in reg.plugins
-
-
-def build(name: str) -> Adapter | None:
-    """The adapter for a declared or plugin source, or None when it is not wired here (a
-    connection variable is unset). Raises KeyError for a name that is neither."""
-    reg = ensure_loaded()
-    d = reg.sources.get(name)
-    if d is not None:
-        if d.impl.unset_env():
-            return None
-        return getattr(ADAPTERS[name], "from_definition", DeclaredAdapter.from_definition)(d)
-    if name in reg.plugins:
-        cls = ADAPTERS[name]
-        return cls.from_env() if hasattr(cls, "from_env") else cls()
-    raise KeyError(name)
-
-
-def problems() -> list[DefError]:
-    """What is wrong with the definitions as they stand: parse errors, plugins that did not
-    load, and for the user's own sources a connection variable that is unset or a path that
-    is not there. A shipped definition with its variable unset is simply not wired: no error."""
-    reg = ensure_loaded()
-    out = list(reg.errors)
-    for d in reg.sources.values():
-        if d.shipped:
-            continue
-        for key, var in d.impl.unset_env():
-            out.append(DefError(d.file, key, f"environment variable {var} is not set"))
-        if not d.impl.unset_env():
-            out.extend(d.impl.problems())
-    return out

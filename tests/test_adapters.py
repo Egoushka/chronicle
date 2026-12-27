@@ -6,6 +6,8 @@ wrong for wakapi (SQLite), firefly (MariaDB) and owntracks (flat files).
 """
 import json
 import sqlite3
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1019,3 +1021,15 @@ def test_wakapi_holds_back_a_session_that_may_still_continue(tmp_path):
     events = list(ad.fetch(until=later))
     assert sorted(e.source_id.split(":")[0] for e in events) == ["chronicle", "kiwi"]
     assert len({e.source_id for e in events}) == 2
+
+
+def test_a_fresh_import_of_sources_registers_every_adapter():
+    """Registration happens by import; a run that imports only `sources` must still see them all."""
+    code = ("from chronicle import sources; from chronicle.adapters import ADAPTERS;"
+            "print(' '.join(sorted(ADAPTERS))); print('mail' in sources.BY_SOURCE)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=Path(__file__).resolve().parent.parent).stdout.splitlines()
+    assert out[0].split() == ["calendar", "dawarich", "firefly", "forgejo", "github", "gmail", "immich", "jira",
+                              "karakeep", "lastfm", "linkedin", "mail", "miniflux", "notion", "nytka", "oura",
+                              "owntracks", "paperless", "selfmarks", "sessions", "slack", "telegram", "wakapi"]
+    assert out[1] == "True"
