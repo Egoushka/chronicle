@@ -9,6 +9,9 @@ says so under **Upgrade**.
 ## [Unreleased]
 
 ### Changed
+- The README shows what an assistant can ask your archive, with a runnable example that adds a
+  source of your own (`examples/your-own-source`). The measured numbers moved to
+  `docs/guide/status.md`.
 - No import cycles: the source registry is in `chronicle.sources`, the redaction patterns in
   `chronicle.scrub`, and `chronicle.adapters.builtin` registers the built-in adapters. Importing
   `chronicle.adapters` alone no longer registers them; plugins keep importing

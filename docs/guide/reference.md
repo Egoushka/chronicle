@@ -20,6 +20,7 @@ Each tool forwards its arguments to the api at `CHRONICLE_API_URL`, waits up to 
 | `timeline` | `date_from`, `date_to`, `sources` | `POST /timeline` |
 | `open_commitments` | `older_than_days` (90) | `POST /commitments` |
 | `ground` | `claim`, `limit` (10) | `POST /ground` |
+| `lifeline_ask` | `question`, `since`, `until` | `POST /lifeline/ask` |
 
 > [!WARNING]
 > The `tally` tool cannot succeed. It sends only `question`, `/tally` answers 400 without `sql`, and nothing in chronicle writes SQL from a question ([api.py](../../chronicle/api.py)). Call `POST /tally` with your own SQL instead.
@@ -44,6 +45,9 @@ The api is `uvicorn chronicle.api:app` on port 8030 ([api.py](../../chronicle/ap
 | `POST /timeline` | `date_from`, `date_to`, `sources` | `from`, `to`, `events` |
 | `POST /commitments` | `older_than_days` | `open` |
 | `POST /ground` | `claim`, `limit` | `claim`, `evidence`, `note` |
+| `POST /lifeline/ask` | `question`, `since`, `until` | `answer`, `citations`; 503 without a model endpoint |
+| `POST /last-contact` | `name`, `limit` (5) | `name`, `threads`, `last` |
+| `GET /signals` | `after` | `signals` |
 
 - **`/stats`** lists each source with `density`, `enabled`, `last_ingested_at`, `last_error` and its `events` count, and counts segments: `total`, `embedded`, `enriched`.
 - **`/recall`**: `limit` defaults to 20, and `source` keeps segments from one source. Each result has `segment_id`, `score` (the fusion score), `date` (the segment's start), `thread`, `text` (the first 2,000 characters of `raw_text`), `evidence` (`source:source_id` ids) and `summary` (`null` unless enriched). `window_from_query` is `[from, to]` when a year named in the question was applied ([How it works](how-it-works.md#retrieval)).
