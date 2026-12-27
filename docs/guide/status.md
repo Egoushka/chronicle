@@ -27,7 +27,7 @@ Each row names the evidence for its status. `works` means a test in this reposit
 | One version in the package, pyproject and changelog | works | [test_version.py](../../tests/test_version.py) |
 | `/timeline`, `/ground`, `/commitments` | partial | [api.py](../../chronicle/api.py) |
 | MCP server, seven tools over SSE | partial | [test_mcp_server.py](../../tests/test_mcp_server.py) |
-| dawarich, firefly, forgejo, immich, miniflux, paperless | partial | [test_adapters.py](../../tests/test_adapters.py), [README](../../README.md#how-it-works) |
+| dawarich, firefly, forgejo, immich, miniflux, paperless | partial | [test_adapters.py](../../tests/test_adapters.py), [README](../../README.md#what-it-does) |
 | Enrichment: summary, topics, facts, commitments | partial | [worker-itest.py](../../scripts/worker-itest.py), [ROADMAP.md](../../ROADMAP.md) |
 | Cross-script entity keys | partial | [test_resolve.py](../../tests/test_resolve.py), [ADR-002](../ADR-002-entity-resolution.md) |
 | Browser search page at `/` | partial | [ui.html](../../chronicle/ui.html) |
@@ -43,6 +43,41 @@ Each row names the evidence for its status. `works` means a test in this reposit
 | Events dated before 2018 | not yet | [001_core.sql](../../migrations/001_core.sql) |
 | Late backfills merged into older segments | not yet | [worker.py](../../chronicle/worker.py), [ROADMAP.md](../../ROADMAP.md#could-have) |
 | Release container images | not yet | [ROADMAP.md](../../ROADMAP.md#stage-1--someone-else-can-run-it-v1x) |
+
+## Measured on the reference deployment
+
+All measured on the author's deployment, one home server with 16 shared CPU cores.
+
+| | Value | Source |
+|---|---|---|
+| Archive | 681,331 messages, 487 chats, 2018-12-30 onward | [RESEARCH.md](../RESEARCH.md#1-executive-summary), queried 2026-07-25 |
+| Messages under 20 / 60 characters | 65.0% / 94.0% | same |
+| Messages over 200 characters | 1.5% (10,484) | same |
+| Messages that reply to another | 7.9% | same |
+| First full ingest | 685,401 events, no loss, no duplicates | [status and eval notes](../../.claude/rules/status-eval.md), 2026-08-11 |
+| Index reduction | 685,401 events → 51,044 segments (13.4×), 13.4 events and 488 characters each | same |
+| Retrieval quality by memory unit, SeCom (ICLR 2025) | segment 71.57, turn 65.58, session 63.16, summaries 53.87–56.25 | [RESEARCH.md](../RESEARCH.md) |
+| chronicle vs ripgrep, 71 of the author's questions | **75.4% vs 54.2%** | [CHANGELOG 0.4.0](../../CHANGELOG.md#040---2026-09-29), 2026-09-29 |
+| ripgrep allowed the answer's words | 68.4%, still below | [CHANGELOG](../../CHANGELOG.md), 2026-09-29 |
+| First eval, 37 questions | 63.5% vs 62.8%, level | [status and eval notes](../../.claude/rules/status-eval.md), 2026-09-26 |
+| Segment size cap | 15 beat 20 beat 30 (73.2 / 71.6 / 71.1%) | [CHANGELOG 0.4.0](../../CHANGELOG.md#040---2026-09-29) |
+| Enrichment on vs off | 71.8% vs 75.4%, so it stays off | [status and eval notes](../../.claude/rules/status-eval.md), 2026-09-29 |
+| Warm `/recall` | ~0.4 s | [CLAUDE.md](../../CLAUDE.md#hard-won-facts--do-not-relearn-these), fact 24, 2026-09-14 |
+| First embed of 51k segments | ~9.8 h on CPU | [status and eval notes](../../.claude/rules/status-eval.md), 2026-08-11 |
+| Memory | api 2.5 GB, db 2 GB resident; worker 8 GB while it runs, then exits | [compose.yaml](../../compose.yaml) `mem_limit` |
+
+The questions are one person's, and the margin depends on the grep it is compared against, so the rule for grep's
+keywords (only the question's own words) is written down in the [status and eval notes](../../.claude/rules/status-eval.md).
+
+### Lessons
+
+- **The unit matters more than the model.** Every weakness of the per-message index traced back to embedding
+  `ок` 442,000 times; no tuning above that layer would have fixed it.
+- **Measure what you think is slow.** A 25-second query first blamed on the CPU was one cold call; the warm cost
+  was SQL, and fixing one materialized CTE took `/recall` from 7.4 s to 0.4 s.
+- **An extraction pass can hurt retrieval.** LLM-written facts pulled the wrong segments up, and the A/B said so.
+
+The full list, each fact with its regression test, is split across [the path-scoped rules](../../.claude/rules).
 
 ## Tests and CI
 
