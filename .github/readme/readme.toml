@@ -1,6 +1,7 @@
-# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+# README system (Egoushka/ci readme-kit): the welcome picture's text, the promise line and the demo come from this file.
 name = "chronicle"
 promise = "Self-hosted memory for one person's chat archive and activity streams, indexed by conversation instead of by message and served to AI assistants over MCP."
+welcome = "Chat messages as stars in an evening sky. One message says almost nothing. The silences between them split the sky into two constellations: five messages about a flat form a house, and six hours later five about signing form a key. A person at a telescope asks when they first mentioned the flat."
 kind = "tool"
 tags = ["Python 3.11+", "PostgreSQL + pgvector", "MCP server", "HTTP API"]
 # Lines of the same real run (.github/readme/demo.py), cut to the outcome.
