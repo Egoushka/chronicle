@@ -39,20 +39,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
+from ..declared import DeclaredAdapter, shipped_definitions, with_options
+from ..readers import SENT_FOLDERS
 from .base import Adapter, Density, SourceEvent, register
-
-#: Re-exported for callers that import them from here. Lazy because `chronicle.readers`
-#: imports `chronicle.adapters.base`, which runs this package's `__init__`, which imports
-#: this file: a module-level import would meet a half-built `readers`.
-_FROM_READERS = {"BACKFILL", "SENT_FOLDERS", "SNIPPET_CHARS", "node_id", "parse_folders"}
-
-
-def __getattr__(name: str):
-    if name in _FROM_READERS:
-        from .. import readers
-        return getattr(readers, name)
-    raise AttributeError(name)
-
 
 @register
 class MailAdapter(Adapter):
@@ -64,8 +53,6 @@ class MailAdapter(Adapter):
     def __init__(self, root: str | Path | None = None, folders: tuple[str, ...] | None = None,
                  exclude_senders: tuple[str, ...] | None = None,
                  sent_folders: tuple[str, ...] | None = None):
-        from ..declared import DeclaredAdapter, shipped_definitions, with_options
-        from ..readers import SENT_FOLDERS
         # Explicit arguments are the old constructor's whole configuration: the environment
         # does not leak into a test or a script that passed them.
         opts = {"folders": list(folders if folders is not None else ("INBOX",)),
@@ -79,7 +66,6 @@ class MailAdapter(Adapter):
     @classmethod
     def from_definition(cls, d) -> "MailAdapter":
         """The deployment's own definition of `mail` (a file replacing the shipped one)."""
-        from ..declared import DeclaredAdapter
         self = cls.__new__(cls)
         self._inner = DeclaredAdapter(d)
         return self

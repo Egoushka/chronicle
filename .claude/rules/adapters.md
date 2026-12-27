@@ -161,10 +161,10 @@ life. `make test` fails if an adapter has no policy, or if `dawarich` and
    raises nothing: `/signals` stamps whatever is true on the first call, and
    kiwi's first cursor is its own "now", so without that bound a year of
    unanswered backfill mail arrives in one poll (a 365-day fixture pins it).
-55. **Declarative sources: four traps.** (a) `readers` imports `adapters.base`, which runs
-   `adapters/__init__`, which imports `adapters/mail`: so `mail.py` imports `readers`/`declared`
-   inside functions and re-exports `BACKFILL`, `SENT_FOLDERS`, `node_id` through a module
-   `__getattr__`; a top-level import brings the cycle back. (b) `defs.render` is one pass over the
+55. **Declarative sources: four traps.** (a) Imports go one way: `adapters.base` <- `readers` <-
+   `declared` (parse a definition, build its adapter) <- `adapters/mail` <- `adapters/builtin` <-
+   `sources` (policy and registry). `adapters/__init__` imports only `base`: an adapter import
+   added there, or an import of `sources` below it, brings the cycle back. (b) `defs.render` is one pass over the
    template: a record field whose text contains `{other}` must not be expanded (it once printed a
    field the template never named). (c) Declared SQL runs in a read-only session (fact 53 for
    every SQL reader, not only oura) and a query must be one `SELECT`; `:since`/`:until` become

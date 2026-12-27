@@ -127,7 +127,7 @@ def test_sent_mail_is_a_distinct_kind_with_the_same_privacy(maildir):
 
 
 def test_folder_lists_may_hold_spaces_and_none_turns_a_list_off():
-    from chronicle.adapters.mail import SENT_FOLDERS, parse_folders
+    from chronicle.readers import SENT_FOLDERS, parse_folders
     assert parse_folders(None, SENT_FOLDERS) == SENT_FOLDERS
     assert parse_folders("[Gmail]/Sent Mail, Sent", ()) == ("[Gmail]/Sent Mail", "Sent")
     assert parse_folders("none", SENT_FOLDERS) == ()
