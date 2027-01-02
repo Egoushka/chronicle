@@ -8,6 +8,17 @@ says so under **Upgrade**.
 
 ## [Unreleased]
 
+### Fixed
+- Signal gap queries no longer sort every matching event by thread on each run. A new
+  `event_signal_group_idx` index on `event (source, kind, thread_key, ts)` lets PostgreSQL group
+  in index order; pg_stat_statements showed about 127 MB of temp blocks per call and 4.4 TB
+  written, firing `PostgresTempSpill`.
+
+### Upgrade
+- Migration `010_event_signal_group_idx.sql` builds one new index on `event`; `make migrate`
+  applies it. On a large event table the build takes a table scan and lock; run it during a
+  quiet window.
+
 ### Changed
 - The README shows what an assistant can ask your archive, with a runnable example that adds a
   source of your own (`examples/your-own-source`). The measured numbers moved to
