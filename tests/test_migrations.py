@@ -152,3 +152,16 @@ def test_rename_migration_covers_every_implicit_object():
             "commitment_resolution_episode_id_fkey",
             "commitment_source_episode_id_fkey"):
         assert implicit in text, f"003 does not rename {implicit}"
+
+
+def test_signal_gap_group_query_has_a_grouping_index():
+    """Signal gap queries filter source/kind and group by thread_key over the whole history.
+
+    Measured on the live store: pg_stat_statements 6,312 calls wrote 100,209,091 temp blocks
+    (about 127 MB per call) and pg_stat_database temp_bytes reached 4.4 TB, firing
+    PostgresTempSpill. The index must keep the same leading columns as the query.
+    """
+    sql = squash((MIGRATIONS / "010_event_signal_group_idx.sql").read_text())
+    assert re.search(
+        r"CREATE INDEX IF NOT EXISTS event_signal_group_idx ON event \(source, kind, thread_key, ts\)",
+        sql, re.IGNORECASE)
